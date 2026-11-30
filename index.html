@@ -45,6 +45,8 @@
     #info .stat { background: #ffffff10; border-radius: 10px; padding: 8px; text-align: center; }
     #info .stat b { display: block; font-size: 15px; }
     #info .stat span { font-size: 11px; opacity: .7; }
+    #info .credit { margin-top: 6px; font-size: 11px; opacity: .55; text-align: center; }
+    #start a { color: #ffb37a; font-size: 13px; }
     #info .hint { margin-top: 8px; font-size: 12px; opacity: .6; text-align: center; }
     #info .bar { height: 3px; border-radius: 3px; margin-bottom: 10px; }
     /* ปุ่มท่าบิน/เอฟเฟกต์ */
@@ -63,6 +65,7 @@
     <p>ส่องกล้องไปที่การ์ดเครื่องบินรบ<br>แล้วเครื่องบิน 3 มิติจะปรากฏขึ้นบนการ์ด</p>
     <button id="startBtn">เริ่มสแกน</button>
     <div id="err"></div>
+    <a href="https://github.com/Ceptorz/jet-cards-ar/blob/main/CREDITS.md" target="_blank" rel="noopener">เครดิตโมเดล 3D และไลบรารี</a>
   </div>
 
   <div id="status"></div>
@@ -87,6 +90,7 @@
       <div class="stat"><b data-k="ceiling"></b><span>เพดานบิน</span></div>
     </div>
     <div class="hint">เลือกท่าบินและเอฟเฟกต์ได้จากปุ่มด้านขวา</div>
+    <div class="credit"></div>
   </div>
 
   <script type="module">
@@ -256,6 +260,8 @@
         `linear-gradient(90deg, #${jet.color.toString(16).padStart(6, '0')}, transparent)`;
       for (const k of ['speed', 'range', 'ceiling'])
         infoEl.querySelector(`[data-k="${k}"]`).textContent = jet[k];
+      const c = jet.credit;
+      infoEl.querySelector('.credit').textContent = c ? `โมเดล 3D: "${c.title}" โดย ${c.author} (${c.license})` : '';
       infoEl.classList.add('show');
     }
     function hideInfo() { infoEl.classList.remove('show'); }

@@ -81,7 +81,8 @@
         if (f !== flight) return;           // ผู้ใช้กดเปลี่ยนลำไปแล้ว
         f.root.clear(); f.root.add(fitToCard(gltf.scene, jet));
         if (jet.nozzles) { burner = makeAfterburner(jet.nozzles, (jet.scale ?? 0.85) / 0.85); f.root.add(burner); }
-        msg.textContent = `${jet.name}: ใช้ models/${jet.id}.glb — ลากเมาส์เพื่อหมุนมุมมอง, ล้อเมาส์เพื่อซูม`;
+        msg.textContent = `${jet.name}: ใช้ models/${jet.id}.glb — ลากเมาส์เพื่อหมุนมุมมอง, ล้อเมาส์เพื่อซูม` +
+          (jet.credit ? ` · โมเดลโดย ${jet.credit.author} (${jet.credit.license})` : '');
       }, undefined, () => {
         msg.textContent = `${jet.name}: ยังไม่มี models/${jet.id}.glb — แสดงเครื่องบินตัวแทน`;
       });
