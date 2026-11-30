@@ -9,11 +9,11 @@
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-      "./jets.js": "./jets.js?v=20261130223749",
-      "./jet-models.js": "./jet-models.js?v=20261130223749",
-      "./effects.js": "./effects.js?v=20261130223749",
-      "./fx-runtime.js": "./fx-runtime.js?v=20261130223749",
-      "./audio.js": "./audio.js?v=20261130223749"
+      "./jets.js": "./jets.js?v=20261130223923",
+      "./jet-models.js": "./jet-models.js?v=20261130223923",
+      "./effects.js": "./effects.js?v=20261130223923",
+      "./fx-runtime.js": "./fx-runtime.js?v=20261130223923",
+      "./audio.js": "./audio.js?v=20261130223923"
     }
   }
   </script>
@@ -206,7 +206,7 @@
       trick() { return fx?.trick(); },
       sonic() { return fx?.sonic(); },
       duel() { if (!duel) startDuel(currentIndex); return { leader: currentJet?.name, chaser: duel?.jet.name }; },
-      get df() { return df; }, get duel() { return duel; },
+      get df() { return df; }, get duelState() { return duel; },
       select(i) { document.querySelectorAll('#jets button')[i]?.click(); },
     };
   </script>
