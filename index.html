@@ -10,11 +10,11 @@
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
       "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js",
-      "./jets.js": "./jets.js?v=20261130225046",
-      "./jet-models.js": "./jet-models.js?v=20261130225046",
-      "./effects.js": "./effects.js?v=20261130225046",
-      "./fx-runtime.js": "./fx-runtime.js?v=20261130225046",
-      "./audio.js": "./audio.js?v=20261130225046"
+      "./jets.js": "./jets.js?v=20261130230100",
+      "./jet-models.js": "./jet-models.js?v=20261130230100",
+      "./effects.js": "./effects.js?v=20261130230100",
+      "./fx-runtime.js": "./fx-runtime.js?v=20261130230100",
+      "./audio.js": "./audio.js?v=20261130230100"
     }
   }
   </script>
@@ -233,7 +233,7 @@
 
       const mindarThree = new MindARThree({
         container: $('#ar'),
-        imageTargetSrc: './targets.mind?v=20261130225046',
+        imageTargetSrc: './targets.mind?v=20261130230100',
         maxTrack: 2,                              // 2 = ดวลสองการ์ดได้
         uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes',
         filterMinCF: 0.0001, filterBeta: 0.001,   // ลดอาการสั่นของโมเดล
@@ -369,11 +369,14 @@
         if (b.dataset.mode) {
           settings.mode = b.dataset.mode;
           controls.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
-          slots.forEach((s) => s.flight.setMode(settings.mode));
+          // ระหว่างดวล: ไม่เปลี่ยนท่าของสองลำที่ดวลอยู่ (ไม่งั้นจะบินท่าเดียวกันรอบการ์ดใบแรกแล้วซ้อนกัน)
+          slots.forEach((s) => { if (!(df.active && dfPair.includes(s))) s.flight.setMode(settings.mode); });
+          if (df.active) flashStatus('⚔️ กำลังดวลอยู่ — ท่านี้จะใช้หลังเลิกดวล', 2200);
         } else if (b.dataset.fx) {
           settings[b.dataset.fx] = !settings[b.dataset.fx];
           b.classList.toggle('on', settings[b.dataset.fx]);
         } else if ('replay' in b.dataset) {
+          if (df.active) { flashStatus('⚔️ กำลังดวลอยู่ — เอาการ์ดออกหนึ่งใบเพื่อเลิกดวลก่อน', 2200); return; }
           slots.forEach((s) => { if (isActive(s)) { s.fx.reset(); s.flight.playIntro(); } });
         }
       });

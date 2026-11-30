@@ -9,11 +9,11 @@
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-      "./jets.js": "./jets.js?v=20261130225046",
-      "./jet-models.js": "./jet-models.js?v=20261130225046",
-      "./effects.js": "./effects.js?v=20261130225046",
-      "./fx-runtime.js": "./fx-runtime.js?v=20261130225046",
-      "./audio.js": "./audio.js?v=20261130225046"
+      "./jets.js": "./jets.js?v=20261130230100",
+      "./jet-models.js": "./jet-models.js?v=20261130230100",
+      "./effects.js": "./effects.js?v=20261130230100",
+      "./fx-runtime.js": "./fx-runtime.js?v=20261130230100",
+      "./audio.js": "./audio.js?v=20261130230100"
     }
   }
   </script>
@@ -145,11 +145,11 @@
     ctl.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.mode) {
-        settings.mode = b.dataset.mode; flight?.setMode(settings.mode);
+        settings.mode = b.dataset.mode; if (!duel) flight?.setMode(settings.mode); else msg.textContent = 'กำลังดวลอยู่ — ท่านี้จะใช้หลังเลิกดวล';
         ctl.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
       } else if (b.dataset.fx) {
         settings[b.dataset.fx] = !settings[b.dataset.fx]; b.classList.toggle('on', settings[b.dataset.fx]);
-      } else if ('replay' in b.dataset) { fx?.reset(); flight?.playIntro(); }
+      } else if ('replay' in b.dataset) { if (duel) msg.textContent = 'กำลังดวลอยู่'; else { fx?.reset(); flight?.playIntro(); } }
       else if ('trick' in b.dataset) { const n = fx?.trick(); if (n) msg.textContent = '⭐ ' + n + '!'; }
       else if ('sonic' in b.dataset) { if (duel) msg.textContent = 'กำลังดวลอยู่'; else { const n = fx?.sonic(); if (n) msg.textContent = '💥 ' + n + '!'; } }
       else if ('duel' in b.dataset) { if (duel) stopDuel(); else if (flight) startDuel(currentIndex); }

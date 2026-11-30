@@ -295,7 +295,7 @@ export const TRICKS = {
 // เส้นทางเจาะกำแพงเสียง (พิกัดการ์ด): อ้อมออกไปตั้งหลักด้านหลัง -> พุ่งผ่านกลางการ์ด -> วนกลับ
 // แต่ละช่วงมีเวลาของตัวเอง ช่วงที่ 2–3 คือช่วงพุ่ง (สั้นมาก = เร็วมาก)
 // จุด: ท่าหลัก -> โค้งออกซ้ายล่าง -> กลับลำ -> [จุดเริ่มพุ่ง] -> กลางการ์ด -> ทะลุขอบบน -> โค้งกว้างกลับมา -> ท่าหลัก
-const SONIC_SEG = [0.45, 0.4, 0.35, 0.32, 0.13, 0.13, 0.42, 0.38, 0.38, 0.42];
+const SONIC_SEG = [0.45, 0.4, 0.35, 0.32, 0.13, 0.13, 0.34, 0.34, 0.4, 0.38, 0.42];
 const SONIC_DASH = 4;   // ช่วงที่เริ่มพุ่ง (ทะลุความเร็วเสียง)
 const SONIC_T = SONIC_SEG.reduce((a, b) => a + b, 0);
 function catmull(p0, p1, p2, p3, t) {
@@ -345,8 +345,39 @@ export class FlightController {
   _sonic(base, tr) {
     const L = this.lift, b = base.pos;
     const V = (x, y, z) => new THREE.Vector3(x, y, L + z);
+    // ช่วงท้าย: วนอ้อมไปด้านหลังของ "ทิศหัวเครื่องของท่าปกติ" แล้วบินตรงเข้าจุดเดิม
+    // -> มาถึงโดยหันหน้าตรงกับท่าปกติพอดี ไม่ต้องหมุนตัวอยู่กับที่ตอนจบ
+    // ใช้ท่าปกติ "ณ เวลาจบท่า" (modeT + เวลาที่เหลือ = ค่าคงที่ตลอดท่า) -> จุดอ้อมไม่ขยับ/ไม่สลับข้างกลางทาง
+    const end = this._mode(this.modeT + (SONIC_T - tr.t));
+    const fx = -Math.sin(end.yaw), fy = Math.cos(end.yaw);             // ทิศหน้าของท่าปกติตอนจบ
+    const rx = fy, ry = -fx;                                            // ทิศขวา
+    const e = end.pos;
+    // หลังพุ่ง (A6) ไต่ขึ้นแล้ววนโค้งออกข้าง (A7) -> ไปจุดด้านหลังทิศเข้า (A8) -> เข้าแนวตรง (A9) -> จุดเดิม
+    // ลองอ้อมทั้งซ้าย/ขวา แล้วเลือกฝั่งที่เลี้ยวรวมน้อยกว่า (กันเส้นทางหักกลับ)
+    if (tr.side === undefined) {
+      const A6 = V(0, 0.95, 0.04);
+      const turnSum = (sd) => {
+        const p7 = V(sd * 0.3, 1.3, 0.12), p7b = V(sd * 0.8, 1.05, 0.15);
+        const p8 = new THREE.Vector3(e.x - fx * 0.75 + rx * sd * 0.45, e.y - fy * 0.75 + ry * sd * 0.45, L + 0.15);
+        const p9 = new THREE.Vector3(e.x - fx * 0.32, e.y - fy * 0.32, L);
+        const seq = [V(0, 0, 0), A6, p7, p7b, p8, p9, e];
+        let sum = 0;
+        for (let i = 1; i < seq.length - 1; i++) {
+          const a1 = Math.atan2(seq[i].y - seq[i - 1].y, seq[i].x - seq[i - 1].x);
+          const a2 = Math.atan2(seq[i + 1].y - seq[i].y, seq[i + 1].x - seq[i].x);
+          sum += Math.abs(wrapPI(a2 - a1));
+        }
+        return sum;
+      };
+      tr.side = turnSum(1) <= turnSum(-1) ? 1 : -1;     // เลือกครั้งเดียวต่อท่า
+    }
+    const side = tr.side;
+    const A7 = V(side * 0.3, 1.3, 0.12);          // ยอดโค้งหลังพุ่ง
+    const A7b = V(side * 0.8, 1.05, 0.15);        // วกลงด้านข้าง (กระจายการกลับลำเป็น 2 ช่วง)
+    const A8 = new THREE.Vector3(e.x - fx * 0.75 + rx * side * 0.45, e.y - fy * 0.75 + ry * side * 0.45, L + 0.15);
+    const A9 = new THREE.Vector3(e.x - fx * 0.32, e.y - fy * 0.32, L + 0.06);
     const pts = [b, V(-0.45, -0.35, 0.1), V(-0.55, -0.85, 0.16), V(-0.2, -1.05, 0.1), V(0, -0.7, 0.04),
-      V(0, 0, 0), V(0, 0.95, 0.04), V(0.5, 0.85, 0.15), V(0.65, 0.3, 0.2), V(0.4, -0.15, 0.1), b];
+      V(0, 0, 0), V(0, 0.95, 0.04), A7, A7b, A8, A9, b];
     const at = (tau) => {
       tau = Math.min(SONIC_T - 1e-6, Math.max(0, tau));
       let i = 0, acc = 0;
@@ -370,9 +401,14 @@ export class FlightController {
     // กลืนเข้า/ออกจากท่าหลัก 0.35 วินาที
     const w = smoother(tau / 0.35) * smoother((SONIC_T - tau) / 0.35);
     // ส่วนต่างทิศหัวเครื่องต้องต่อเนื่อง (ห้ามกระโดดข้าม ±180° ระหว่างกลืนท่า)
+    // ช่วงกลางท่า (w = 1) ใช้ทิศของเส้นทางตรง ๆ และไม่สะสมมุม — เริ่มนับใหม่ทุกครั้งที่เข้าช่วงกลืน
+    // (ถ้าสะสมไว้ตลอดท่า เส้นทางวนครบรอบจะทำให้ตอนจบเครื่องบินหมุนคลายมุมอยู่กับที่ 1 รอบ)
     let d = wrapPI(p.yaw - base.yaw);
-    if (tr.lastD !== undefined) { while (d - tr.lastD > Math.PI) d -= Math.PI * 2; while (d - tr.lastD < -Math.PI) d += Math.PI * 2; }
-    tr.lastD = d;
+    if (w >= 0.999) tr.lastD = undefined;
+    else {
+      if (tr.lastD !== undefined) { while (d - tr.lastD > Math.PI) d -= Math.PI * 2; while (d - tr.lastD < -Math.PI) d += Math.PI * 2; }
+      tr.lastD = d;
+    }
     return {
       pos: b.clone().lerp(p.pos, w), yaw: base.yaw + d * w,
       pitch: THREE.MathUtils.lerp(base.pitch, p.pitch, w), bank: THREE.MathUtils.lerp(base.bank, p.bank, w),
@@ -496,6 +532,12 @@ export class FlightController {
     if (this.trick && this.trick.type === 'sonic') {
       this.trick.t += dt;
       v = this._sonic(s, this.trick);
+      // จำกัดความเร็วหมุนหัวเครื่อง ~400°/วินาที: เส้นทางเลี้ยวแรงแค่ไหนก็ไม่สะบัดหัวทันที
+      const tr = this.trick;
+      if (tr.yawOut === undefined) tr.yawOut = this.view.yaw;
+      const maxTurn = 7 * dt;
+      tr.yawOut += THREE.MathUtils.clamp(wrapPI(v.yaw - tr.yawOut), -maxTurn, maxTurn);
+      v = { ...v, yaw: tr.yawOut };
       if (this.trick.t >= this.trick.dur) { this.trick = null; this.events.push('trickEnd'); }
     } else if (this.trick) {
       this.trick.t += dt;
