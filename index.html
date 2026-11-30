@@ -10,11 +10,11 @@
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
       "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js",
-      "./jets.js": "./jets.js?v=20261130224453",
-      "./jet-models.js": "./jet-models.js?v=20261130224453",
-      "./effects.js": "./effects.js?v=20261130224453",
-      "./fx-runtime.js": "./fx-runtime.js?v=20261130224453",
-      "./audio.js": "./audio.js?v=20261130224453"
+      "./jets.js": "./jets.js?v=20261130224829",
+      "./jet-models.js": "./jet-models.js?v=20261130224829",
+      "./effects.js": "./effects.js?v=20261130224829",
+      "./fx-runtime.js": "./fx-runtime.js?v=20261130224829",
+      "./audio.js": "./audio.js?v=20261130224829"
     }
   }
   </script>
@@ -233,10 +233,11 @@
 
       const mindarThree = new MindARThree({
         container: $('#ar'),
-        imageTargetSrc: './targets.mind?v=20261130224453',
+        imageTargetSrc: './targets.mind?v=20261130224829',
         maxTrack: 2,                              // 2 = ดวลสองการ์ดได้
         uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes',
         filterMinCF: 0.0001, filterBeta: 0.001,   // ลดอาการสั่นของโมเดล
+        warmupTolerance: 10,                      // ต้องเห็นการ์ดต่อเนื่อง 10 เฟรมก่อนนับว่าเจอ (ลดการจำผิด)
       });
       const { renderer, scene, camera } = mindarThree;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -246,6 +247,7 @@
       const sun = new THREE.DirectionalLight(0xffffff, 2.2);
       sun.position.set(0.5, 1, 1.5); scene.add(sun);
 
+      const isActive = (x) => x.found && !x.dup;      // เจอการ์ด และไม่ใช่การ์ดที่ถูกจำซ้ำ
       const loader = new GLTFLoader();
       const clock = new THREE.Clock();
       const slots = [];
@@ -259,16 +261,18 @@
           new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false })
         );
         shadow.position.z = 0.002;
-        anchor.group.add(shadow);
+        const box = new THREE.Group();          // ทุกอย่างของการ์ดใบนี้ (ซ่อนทั้งกล่องได้ถ้าเป็นการ์ดที่ถูกจำซ้ำ)
+        anchor.group.add(box);
+        box.add(shadow);
 
         const clouds = addLightning(makeClouds(12, CARD_ASPECT));
-        anchor.group.add(clouds);
+        box.add(clouds);
 
         const flight = new FlightController(jet.lift ?? 0.25);
-        anchor.group.add(flight.pivot);
+        box.add(flight.pivot);
 
-        const fx = createJetFx(anchor.group, flight, jet, sound);   // เส้นไอน้ำ + พลุลวง + เสียงตามท่าบิน
-        const slot = { jet, anchor, flight, fx, shadow, clouds, mixer: null, found: false, lostAt: -1e9,
+        const fx = createJetFx(box, flight, jet, sound);   // เส้นไอน้ำ + พลุลวง + เสียงตามท่าบิน
+        const slot = { jet, anchor, box, dup: false, foundAt: 0, flight, fx, shadow, clouds, mixer: null, found: false, lostAt: -1e9,
                        content: null, burner: null, cloudFade: 0 };
         const setContent = (obj, isReal) => {
           if (slot.content) flight.root.remove(slot.content);
@@ -304,18 +308,18 @@
         };
 
         anchor.onTargetFound = () => {
-          slot.found = true; showInfo(jet); slot.load();
+          slot.found = true; slot.foundAt = clock.elapsedTime; slot.load();
           flight.setMode(settings.mode);
           // หายไปนานกว่า 2 วินาที (หรือเพิ่งเจอครั้งแรก) -> บินเข้ามาใหม่
           if (clock.elapsedTime - slot.lostAt > 2) { fx.reset(); flight.playIntro(); }
         };
-        anchor.onTargetLost = () => { slot.found = false; slot.lostAt = clock.elapsedTime; hideInfo(); };
+        anchor.onTargetLost = () => { slot.found = false; slot.lostAt = clock.elapsedTime; };
         slots.push(slot);
       });
 
       // ---------- ท่าพิเศษ (ปุ่ม ⭐ หรือแตะที่ตัวเครื่องบิน) ----------
       const doTrick = () => {
-        const s = slots.find((x) => x.found); if (!s) return false;
+        const s = slots.find(isActive); if (!s) return false;
         const name = s.fx.trick();
         if (name) { flashStatus(`⭐ ${s.jet.name}: ${name}!`); const b = $('[data-trick]'); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
         return !!name;
@@ -325,7 +329,7 @@
       document.addEventListener('pointerdown', (e) => {
         if (e.target.closest('#hud button, #info, #start, a')) return;
         sound.unlock();
-        const s = slots.find((x) => x.found); if (!s || !s.content) return;
+        const s = slots.find(isActive); if (!s || !s.content) return;
         const rect = renderer.domElement.getBoundingClientRect();
         const px = ((e.clientX - rect.left) / rect.width) * 2 - 1, py = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         ray.setFromCamera({ x: px, y: py }, camera);
@@ -354,9 +358,9 @@
       controls.addEventListener('click', (e) => {
         const b = e.target.closest('button'); if (!b) return;
         sound.unlock();
-        if ('trick' in b.dataset) { if (!doTrick() && !slots.some((x) => x.found)) flashStatus('ส่องการ์ดให้เจอก่อนนะ'); return; }
+        if ('trick' in b.dataset) { if (!doTrick() && !slots.some(isActive)) flashStatus('ส่องการ์ดให้เจอก่อนนะ'); return; }
         if ('sonic' in b.dataset) {
-          const s = slots.find((x) => x.found);
+          const s = slots.find(isActive);
           if (!s) flashStatus('ส่องการ์ดให้เจอก่อนนะ');
           else if (df.active) flashStatus('กำลังดวลอยู่ — ใช้ ⭐ หรือแตะเครื่องบินแทน');
           else if (s.fx.sonic()) { flashStatus('💥 เจาะกำแพงเสียง!', 2000); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
@@ -370,9 +374,31 @@
           settings[b.dataset.fx] = !settings[b.dataset.fx];
           b.classList.toggle('on', settings[b.dataset.fx]);
         } else if ('replay' in b.dataset) {
-          slots.forEach((s) => { if (s.found) { s.fx.reset(); s.flight.playIntro(); } });
+          slots.forEach((s) => { if (isActive(s)) { s.fx.reset(); s.flight.playIntro(); } });
         }
       });
+
+      // ---------- ตรวจการ์ดซ้ำ ----------
+      // การ์ดตระกูลเดียวกัน (เช่น Su-35/Su-57/Su-75) หน้าตาคล้ายกัน ระบบอาจจำการ์ดใบเดียวเป็น 2 ใบ
+      // ถ้า 2 การ์ดอยู่ตำแหน่งเดียวกัน = การ์ดใบเดียว -> เก็บใบที่เจอก่อน ซ่อนใบที่ซ้ำ
+      const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _sc = new THREE.Vector3();
+      function sameSpot(a, b, frac = 0.6) {
+        _pa.setFromMatrixPosition(a.anchor.group.matrixWorld);
+        _pb.setFromMatrixPosition(b.anchor.group.matrixWorld);
+        const w = _sc.setFromMatrixColumn(a.anchor.group.matrixWorld, 0).length();   // ความกว้างการ์ด (หน่วยโลก)
+        return _pa.distanceTo(_pb) < frac * w;
+      }
+      let infoSlot = null;
+      function checkDuplicates() {
+        const fs = slots.filter((x) => x.found).sort((a, b) => a.foundAt - b.foundAt);
+        for (const s of slots) s.dup = false;
+        for (let i = 1; i < fs.length; i++)
+          for (let j = 0; j < i; j++) if (!fs[j].dup && sameSpot(fs[j], fs[i])) { fs[i].dup = true; break; }
+        for (const s of slots) s.box.visible = !s.dup;
+        // แผงข้อมูล = การ์ดที่เจอล่าสุดและไม่ซ้ำ
+        const act = slots.filter(isActive).sort((a, b) => b.foundAt - a.foundAt)[0] ?? null;
+        if (act !== infoSlot) { if (act) showInfo(act.jet); else hideInfo(); infoSlot = act; }
+      }
 
       // ---------- ดวลสองการ์ด ----------
       // เครื่องบินทั้งสองลำย้ายเข้า "กรอบร่วม" (battle) ซึ่งใช้พิกัดของการ์ดใบแรก
@@ -385,13 +411,13 @@
       function startDogfight(A, B) {
         syncBattle(A);
         const r = relOf(A, B);
-        A.anchor.group.remove(A.flight.pivot); battle.add(A.flight.pivot);          // ใบแรก: พิกัดเดียวกัน ย้ายได้เลย
+        A.box.remove(A.flight.pivot); battle.add(A.flight.pivot);          // ใบแรก: พิกัดเดียวกัน ย้ายได้เลย
         // ใบที่สอง: แปลงตำแหน่ง/ทิศหัวเครื่องเข้าพิกัดใบแรกก่อนย้าย เครื่องบินจะได้ไม่กระโดด
         const relYaw = Math.atan2(r.elements[1], r.elements[0]);
         const st = B.flight.state;
         B.flight.state = { ...st, pos: st.pos.clone().applyMatrix4(r), yaw: st.yaw + relYaw };
         B.flight.view = B.flight.state;
-        B.anchor.group.remove(B.flight.pivot); battle.add(B.flight.pivot);
+        B.box.remove(B.flight.pivot); battle.add(B.flight.pivot);
         for (const s of [A, B]) { s.flight.trick = null; s.flight.inIntro = false; s.shadow.material.opacity = 0; }
         df.c1.setFromMatrixPosition(r); df.c1.z = 0;
         df.start(A.flight, B.flight, A.jet.lift ?? 0.25, A.jet.trick ?? 'roll');   // หลบด้วยท่าประจำลำ
@@ -400,21 +426,22 @@
       }
       function stopDogfight() {
         const [A, B] = dfPair; df.stop();
-        battle.remove(A.flight.pivot); A.anchor.group.add(A.flight.pivot);
-        battle.remove(B.flight.pivot); B.anchor.group.add(B.flight.pivot);
+        battle.remove(A.flight.pivot); A.box.add(A.flight.pivot);
+        battle.remove(B.flight.pivot); B.box.add(B.flight.pivot);
         A.flight.setMode(settings.mode);
         B.fx.reset(); B.flight.setMode(settings.mode); B.flight.playIntro();     // ลำที่สองบินกลับเข้าการ์ดตัวเอง
         dfPair = null; bothT = lostT = 0;
       }
       function updateDogfight(dt) {
-        const found = slots.filter((x) => x.found);
+        const found = slots.filter(isActive);
         if (!df.active) {
-          bothT = settings.dogfight && found.length >= 2 ? bothT + dt : 0;
+          // ต้องเป็นการ์ด 2 ใบที่อยู่คนละที่จริง (ห่างกันเกินครึ่งการ์ด)
+          bothT = settings.dogfight && found.length >= 2 && !sameSpot(found[0], found[1], 0.5) ? bothT + dt : 0;
           if (bothT > 0.6) startDogfight(found[0], found[1]);              // เห็นครบ 2 ใบนานพอ -> เริ่มดวล
           return;
         }
         const [A, B] = dfPair;
-        lostT = A.found && B.found && settings.dogfight ? 0 : lostT + dt;
+        lostT = isActive(A) && isActive(B) && settings.dogfight ? 0 : lostT + dt;
         if (lostT > 1.0) { stopDogfight(); return; }                       // หลุดเกิน 1 วิ -> เลิกดวล
         if (A.found) syncBattle(A);
         if (A.found && B.found) { df.c1.setFromMatrixPosition(relOf(A, B)); df.c1.z = 0; }
@@ -444,10 +471,11 @@
         const dt = Math.min(clock.getDelta(), 0.05);
         const t = clock.elapsedTime;
         let anyFound = false, power = 0, flashLevel = 0;
+        checkDuplicates();
         updateDogfight(dt);
         for (const s of slots) {
           const inFight = df.active && dfPair.includes(s);
-          if (!s.found && !inFight) continue;
+          if (!isActive(s) && !inFight) continue;
           anyFound = true;
           s.flight.update(dt);
           power = s.flight.power;
