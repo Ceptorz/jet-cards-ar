@@ -448,7 +448,7 @@ export class FlightController {
   }
   _mode(t) {
     const L = this.lift;
-    if (this.mode === 'dogfight' && this.pathFn) return this._fromPath(this.pathFn, t, 0.02, 0.55);
+    if (this.mode === 'dogfight' && this.pathFn) return this._fromPath(this.pathFn, t, 0.02, 0.42);   // ย่อลงตอนดวล ไม่ให้ทับกัน
     if (this.mode === 'orbit') {
       const w = 0.9;
       return this._fromPath((tt) => new THREE.Vector3(Math.cos(tt * w) * 0.42, Math.sin(tt * w) * 0.3, L + 0.04 * Math.sin(tt * w * 2)), t, 0.02, 0.6);
@@ -529,7 +529,7 @@ export class Dogfight {
       const c1 = this.c1, M = new THREE.Vector3(c1.x / 2, c1.y / 2, 0);
       const D = Math.max(0.6, Math.hypot(c1.x, c1.y));
       const ux = c1.x / D, uy = c1.y / D, nx = -uy, ny = ux;
-      const a = D / 2 + 0.35, b = 0.38;
+      const a = D / 2 + 0.45, b = 0.45;          // วงบินกว้างขึ้น = บินเร็วขึ้น = ห่างกันมากขึ้น
       const sx = Math.sin(tt * w) * a, sy = Math.sin(tt * w * 2) * b;
       return new THREE.Vector3(M.x + ux * sx + nx * sy, M.y + uy * sx + ny * sy,
         this.lift + dz + 0.07 * Math.sin(tt * w + 1));
@@ -538,7 +538,8 @@ export class Dogfight {
   /** leader, chaser = FlightController (อยู่ในกรอบร่วมแล้ว); evadeTrick = ท่าประจำลำของลำหน้า */
   start(leader, chaser, lift = 0.25, evadeTrick = 'roll') {
     this.leader = leader; this.chaser = chaser; this.lift = lift; this.evadeTrick = evadeTrick;
-    leader.pathFn = this._path(0, 0); chaser.pathFn = this._path(0.75, 0.035);
+    // ลำหลังตามห่าง 1.5 วินาที และบินสูงกว่า 0.1 (ไม่ทับลำหน้า)
+    leader.pathFn = this._path(0, 0); chaser.pathFn = this._path(1.5, 0.1);
     leader.setMode('dogfight'); chaser.setMode('dogfight');
     this.active = true; this.t = 0; this.nextLock = 3.5; this.lockAt = -1; this.prevSide = 0;
   }
