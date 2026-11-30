@@ -290,13 +290,63 @@ export const TRICKS = {
   roll:  { name: 'ควงสว่าน', dur: 1.6 },
   loop:  { name: 'ตีลังกา', dur: 2.6 },
   cobra: { name: 'คอบร้า',  dur: 2.4 },
-  sonic: { name: 'เจาะกำแพงเสียง', dur: 2.9 },
+  sonic: { name: 'เจาะกำแพงเสียง', dur: 6.0 },   // ความยาวจริงคำนวณจาก SONIC_SEG
 };
 // เส้นทางเจาะกำแพงเสียง (พิกัดการ์ด): อ้อมออกไปตั้งหลักด้านหลัง -> พุ่งผ่านกลางการ์ด -> วนกลับ
 // แต่ละช่วงมีเวลาของตัวเอง ช่วงที่ 2–3 คือช่วงพุ่ง (สั้นมาก = เร็วมาก)
-// จุด: ท่าหลัก -> โค้งออกซ้ายล่าง -> กลับลำ -> [จุดเริ่มพุ่ง] -> กลางการ์ด -> ทะลุขอบบน -> โค้งกว้างกลับมา -> ท่าหลัก
-const SONIC_SEG = [0.45, 0.4, 0.35, 0.32, 0.13, 0.13, 0.34, 0.34, 0.4, 0.38, 0.42];
-const SONIC_DASH = 4;   // ช่วงที่เริ่มพุ่ง (ทะลุความเร็วเสียง)
+// เส้นทาง 3 รอบ: ตั้งหลัก -> [พุ่ง 1: ล่าง->บน] -> วนขวา -> [พุ่ง 2: ขวาบน->ซ้ายล่าง] -> วนซ้าย
+//               -> [พุ่ง 3: ซ้าย->ขวา] -> ขากลับ (Dubins: เลี้ยว-ตรง-เลี้ยว) เข้าท่าปกติ
+const SONIC_FIXED = [0.45, 0.4, 0.35, 0.32, 0.13, 0.13,    // ตั้งหลัก + พุ่ง 1 (เริ่มที่ช่วง 4)
+  0.36, 0.34, 0.3, 0.13, 0.13,                               // วนขวา + พุ่ง 2 (เริ่มที่ช่วง 9)
+  0.34, 0.34, 0.3, 0.13, 0.13];                              // วนซ้าย + พุ่ง 3 (เริ่มที่ช่วง 14)
+const SONIC_RET_N = 6, SONIC_RET_T = 2.1;                    // ขากลับ 6 ช่วง รวม 2.1 วินาที
+const SONIC_SEG = [...SONIC_FIXED, ...Array(SONIC_RET_N).fill(SONIC_RET_T / SONIC_RET_N)];
+const SONIC_DASHES = [4, 9, 14];   // ช่วงที่เริ่มพุ่ง (ทะลุความเร็วเสียง) ทั้ง 3 รอบ
+
+/**
+ * Dubins path (เลี้ยว-ตรง-เลี้ยว รัศมี R) จากจุด p0 หัวทิศ h0 ไปจุด p1 หัวทิศ h1 (มุมแบบ atan2 ของทิศบิน)
+ * คืนจุดที่แบ่งระยะเท่า ๆ กัน n+1 จุด — ทิศหัวเปลี่ยนต่อเนื่องเสมอ ไม่มีหยุดแล้วถอยกลับ
+ */
+function dubinsPoints(p0, h0, p1, h1, R, n) {
+  const TAU = Math.PI * 2, mod = (a) => ((a % TAU) + TAU) % TAU;
+  const best = { len: Infinity };
+  for (const t1 of [1, -1]) for (const t2 of [1, -1]) {          // +1 = เลี้ยวซ้าย, -1 = เลี้ยวขวา
+    const c0 = { x: p0.x - Math.sin(h0) * R * t1, y: p0.y + Math.cos(h0) * R * t1 };
+    const c1 = { x: p1.x - Math.sin(h1) * R * t2, y: p1.y + Math.cos(h1) * R * t2 };
+    const dx = c1.x - c0.x, dy = c1.y - c0.y, D = Math.hypot(dx, dy), th = Math.atan2(dy, dx);
+    const cands = t1 === t2 ? [th] : (D < 2 * R ? [] : [th + t1 * Math.asin(2 * R / D), th - t1 * Math.asin(2 * R / D)]);
+    for (const phi of cands) {
+      const a1 = t1 > 0 ? mod(phi - h0) : mod(h0 - phi), a2 = t2 > 0 ? mod(h1 - phi) : mod(phi - h1);
+      // จุดออกจากโค้งแรก / เข้าโค้งที่สอง แล้วตรวจว่าเส้นตรงไปทางเดียวกับ phi จริง
+      const e0 = { x: c0.x + Math.sin(h0 + t1 * a1) * R * t1, y: c0.y - Math.cos(h0 + t1 * a1) * R * t1 };
+      const s1 = { x: c1.x + Math.sin(h1 - t2 * a2) * R * t2, y: c1.y - Math.cos(h1 - t2 * a2) * R * t2 };
+      const lx = s1.x - e0.x, ly = s1.y - e0.y, L = Math.hypot(lx, ly);
+      if (L > 1e-6 && (lx * Math.cos(phi) + ly * Math.sin(phi)) < L * 0.999) continue;
+      const len = R * a1 + L + R * a2;
+      if (len < best.len) Object.assign(best, { len, t1, t2, a1, a2, L, c0, phi });
+    }
+  }
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    let d = (best.len * i) / n;
+    let x, y;
+    if (d <= R * best.a1) {                                       // โค้งแรก
+      const ang = h0 + best.t1 * (d / R);
+      x = best.c0.x + Math.sin(ang) * R * best.t1; y = best.c0.y - Math.cos(ang) * R * best.t1;
+    } else if ((d -= R * best.a1) <= best.L) {                     // เส้นตรง
+      const ang = h0 + best.t1 * best.a1;
+      const sx = best.c0.x + Math.sin(ang) * R * best.t1, sy = best.c0.y - Math.cos(ang) * R * best.t1;
+      x = sx + Math.cos(best.phi) * d; y = sy + Math.sin(best.phi) * d;
+    } else {                                                       // โค้งที่สอง (ถอยจากปลายทาง)
+      const back = best.len * (1 - i / n);
+      const ang = h1 - best.t2 * (back / R);
+      const c1x = p1.x - Math.sin(h1) * R * best.t2, c1y = p1.y + Math.cos(h1) * R * best.t2;
+      x = c1x + Math.sin(ang) * R * best.t2; y = c1y - Math.cos(ang) * R * best.t2;
+    }
+    pts.push({ x, y });
+  }
+  return pts;
+}
 const SONIC_T = SONIC_SEG.reduce((a, b) => a + b, 0);
 function catmull(p0, p1, p2, p3, t) {
   const t2 = t * t, t3 = t2 * t;
@@ -352,32 +402,20 @@ export class FlightController {
     const fx = -Math.sin(end.yaw), fy = Math.cos(end.yaw);             // ทิศหน้าของท่าปกติตอนจบ
     const rx = fy, ry = -fx;                                            // ทิศขวา
     const e = end.pos;
-    // หลังพุ่ง (A6) ไต่ขึ้นแล้ววนโค้งออกข้าง (A7) -> ไปจุดด้านหลังทิศเข้า (A8) -> เข้าแนวตรง (A9) -> จุดเดิม
-    // ลองอ้อมทั้งซ้าย/ขวา แล้วเลือกฝั่งที่เลี้ยวรวมน้อยกว่า (กันเส้นทางหักกลับ)
-    if (tr.side === undefined) {
-      const A6 = V(0, 0.95, 0.04);
-      const turnSum = (sd) => {
-        const p7 = V(sd * 0.3, 1.3, 0.12), p7b = V(sd * 0.8, 1.05, 0.15);
-        const p8 = new THREE.Vector3(e.x - fx * 0.75 + rx * sd * 0.45, e.y - fy * 0.75 + ry * sd * 0.45, L + 0.15);
-        const p9 = new THREE.Vector3(e.x - fx * 0.32, e.y - fy * 0.32, L);
-        const seq = [V(0, 0, 0), A6, p7, p7b, p8, p9, e];
-        let sum = 0;
-        for (let i = 1; i < seq.length - 1; i++) {
-          const a1 = Math.atan2(seq[i].y - seq[i - 1].y, seq[i].x - seq[i - 1].x);
-          const a2 = Math.atan2(seq[i + 1].y - seq[i].y, seq[i + 1].x - seq[i].x);
-          sum += Math.abs(wrapPI(a2 - a1));
-        }
-        return sum;
-      };
-      tr.side = turnSum(1) <= turnSum(-1) ? 1 : -1;     // เลือกครั้งเดียวต่อท่า
+    // ขากลับ: Dubins จากทางออกพุ่งรอบ 3 (หัวไปทาง +x) ไปจุดท่าปกติ (หัวตามทิศท่าปกติตอนจบ) — คำนวณครั้งเดียวต่อท่า
+    if (!tr.ret) {
+      const exitP = { x: 0.95, y: -0.03 }, endYaw = Math.atan2(fy, fx);
+      tr.ret = dubinsPoints(exitP, 0, e, endYaw, 0.32, SONIC_RET_N).slice(1, -1)
+        .map((q, i, arr) => V(q.x, q.y, 0.14 - 0.1 * (i + 1) / (arr.length + 1)));
     }
-    const side = tr.side;
-    const A7 = V(side * 0.3, 1.3, 0.12);          // ยอดโค้งหลังพุ่ง
-    const A7b = V(side * 0.8, 1.05, 0.15);        // วกลงด้านข้าง (กระจายการกลับลำเป็น 2 ช่วง)
-    const A8 = new THREE.Vector3(e.x - fx * 0.75 + rx * side * 0.45, e.y - fy * 0.75 + ry * side * 0.45, L + 0.15);
-    const A9 = new THREE.Vector3(e.x - fx * 0.32, e.y - fy * 0.32, L + 0.06);
-    const pts = [b, V(-0.45, -0.35, 0.1), V(-0.55, -0.85, 0.16), V(-0.2, -1.05, 0.1), V(0, -0.7, 0.04),
-      V(0, 0, 0), V(0, 0.95, 0.04), A7, A7b, A8, A9, b];
+    const pts = [b,
+      V(-0.45, -0.35, 0.1), V(-0.55, -0.85, 0.16), V(-0.2, -1.05, 0.1),      // ตั้งหลัก
+      V(0, -0.7, 0.04), V(0, 0, 0), V(0, 0.95, 0.04),                           // พุ่ง 1: ล่าง -> บน
+      V(0.45, 1.35, 0.14), V(0.95, 1.05, 0.16),                                 // วนขวา
+      V(0.6, 0.72, 0.1), V(0, 0, 0.08), V(-0.6, -0.72, 0.08),                  // พุ่ง 2: ขวาบน -> ซ้ายล่าง (สูงขึ้นนิด)
+      V(-1.05, -0.8, 0.12), V(-1.2, -0.25, 0.14),                               // วนซ้าย
+      V(-0.8, 0.03, 0.0), V(0, 0, -0.03), V(0.95, -0.03, -0.02),               // พุ่ง 3: ซ้าย -> ขวา (ต่ำลงนิด)
+      ...tr.ret, b];                                                             // ขากลับ Dubins -> ท่าปกติ                                                       // วนกลับเข้าท่าปกติ
     const at = (tau) => {
       tau = Math.min(SONIC_T - 1e-6, Math.max(0, tau));
       let i = 0, acc = 0;
@@ -387,17 +425,22 @@ export class FlightController {
     };
     const tau = tr.t;
     const p = this._fromPath(at, tau, 0.012, 0.75, false, 0.3);
-    // จังหวะทะลุความเร็วเสียง = เริ่มช่วงพุ่ง (ช่วงที่ 2)
-    const breakAt = SONIC_SEG.slice(0, SONIC_DASH).reduce((a, x) => a + x, 0);
-    if (tau >= breakAt && !tr.fired.sonic) {
-      tr.fired.sonic = true;
-      const dir = at(breakAt + 0.02).sub(at(breakAt)).normalize();
-      this.lastSonic = { pos: at(breakAt), dir };
-      this.events.push('sonic');
-    }
-    const dashEnd = breakAt + SONIC_SEG[SONIC_DASH] + SONIC_SEG[SONIC_DASH + 1];
-    this.sonicCone = tau < breakAt - 0.05 ? 0 : tau < breakAt ? (tau - breakAt + 0.05) / 0.05 :
-      tau < dashEnd ? 1 : Math.max(0, 1 - (tau - dashEnd) / 0.25);
+    // ทะลุความเร็วเสียง 3 ครั้ง (ต้นช่วงพุ่งแต่ละรอบ): บูม + วงคลื่นกระแทก + กรวยไอน้ำ
+    const segStart = (k) => SONIC_SEG.slice(0, k).reduce((acc, x) => acc + x, 0);
+    let cone = 0;
+    SONIC_DASHES.forEach((k, n) => {
+      const breakAt = segStart(k), dashEnd = breakAt + SONIC_SEG[k] + SONIC_SEG[k + 1];
+      if (tau >= breakAt && !tr.fired['sonic' + n]) {
+        tr.fired['sonic' + n] = true;
+        const dir = at(breakAt + 0.02).sub(at(breakAt)).normalize();
+        this.lastSonic = { pos: at(breakAt), dir, pass: n + 1 };
+        this.events.push('sonic');
+      }
+      const c = tau < breakAt - 0.05 ? 0 : tau < breakAt ? (tau - breakAt + 0.05) / 0.05 :
+        tau < dashEnd ? 1 : Math.max(0, 1 - (tau - dashEnd) / 0.25);
+      cone = Math.max(cone, c);
+    });
+    this.sonicCone = cone;
     // กลืนเข้า/ออกจากท่าหลัก 0.35 วินาที
     const w = smoother(tau / 0.35) * smoother((SONIC_T - tau) / 0.35);
     // ส่วนต่างทิศหัวเครื่องต้องต่อเนื่อง (ห้ามกระโดดข้าม ±180° ระหว่างกลืนท่า)
