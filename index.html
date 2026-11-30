@@ -202,7 +202,7 @@
     import { MindARThree } from 'mindar-image-three';
     import { JETS, CARD_ASPECT } from './jets.js';
     import { makePlaceholderJet, fitToCard } from './jet-models.js';
-    import { makeAfterburner, makeClouds, addLightning, FlightController, Dogfight } from './effects.js';
+    import { makeAfterburner, makeClouds, addLightning, FlightController, Dogfight, TRICKS } from './effects.js';
     import { createJetFx } from './fx-runtime.js';
     import { SoundFX } from './audio.js';
 
@@ -389,7 +389,7 @@
         B.anchor.group.remove(B.flight.pivot); battle.add(B.flight.pivot);
         for (const s of [A, B]) { s.flight.trick = null; s.flight.inIntro = false; s.shadow.material.opacity = 0; }
         df.c1.setFromMatrixPosition(r); df.c1.z = 0;
-        df.start(A.flight, B.flight, A.jet.lift ?? 0.25);
+        df.start(A.flight, B.flight, A.jet.lift ?? 0.25, A.jet.trick ?? 'roll');   // หลบด้วยท่าประจำลำ
         dfPair = [A, B];
         flashStatus(`⚔️ ดวล! ${A.jet.name} vs ${B.jet.name}`, 2800);
       }
@@ -416,7 +416,7 @@
         df.update(dt);
         for (const e of df.events) {
           if (e === 'lock') { if (settings.sound) sound.lockTone(); flashStatus(`🎯 ${B.jet.name} ล็อกเป้า ${A.jet.name}!`, 1400); }
-          else if (e === 'evade') flashStatus(`⚠️ ${A.jet.name} หลบ + ปล่อยพลุลวง!`, 1600);
+          else if (e === 'evade') flashStatus(`⚠️ ${A.jet.name} หลบด้วย${TRICKS[A.jet.trick ?? 'roll'].name} + พลุลวง!`, 2000);
           else if (e === 'flyby') { if (settings.sound) sound.flyby(); }
         }
         df.events.length = 0;

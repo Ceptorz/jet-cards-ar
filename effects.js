@@ -517,7 +517,7 @@ export class FlightController {
 /**
  * เครื่องบินสองลำบินเลขแปดอ้อมการ์ดสองใบ ลำหลังไล่ลำหน้า
  * ทุกตำแหน่งอยู่ใน "กรอบร่วม" = พิกัดของการ์ดใบแรก; c1 = ตำแหน่งการ์ดใบที่สองในกรอบนั้น (อัปเดตทุกเฟรม)
- * events: 'lock' (ลำหลังล็อกเป้า), 'evade' (ลำหน้าหลบ), 'flyby' (ตัดผ่านกลาง)
+ * events: 'lock' (ลำหลังล็อกเป้า), 'evade' (ลำหน้าหลบด้วยท่าประจำลำ), 'flyby' (ตัดผ่านกลาง)
  */
 export class Dogfight {
   constructor() {
@@ -535,9 +535,9 @@ export class Dogfight {
         this.lift + dz + 0.07 * Math.sin(tt * w + 1));
     };
   }
-  /** leader, chaser = FlightController (อยู่ในกรอบร่วมแล้ว) */
-  start(leader, chaser, lift = 0.25) {
-    this.leader = leader; this.chaser = chaser; this.lift = lift;
+  /** leader, chaser = FlightController (อยู่ในกรอบร่วมแล้ว); evadeTrick = ท่าประจำลำของลำหน้า */
+  start(leader, chaser, lift = 0.25, evadeTrick = 'roll') {
+    this.leader = leader; this.chaser = chaser; this.lift = lift; this.evadeTrick = evadeTrick;
     leader.pathFn = this._path(0, 0); chaser.pathFn = this._path(0.75, 0.035);
     leader.setMode('dogfight'); chaser.setMode('dogfight');
     this.active = true; this.t = 0; this.nextLock = 3.5; this.lockAt = -1; this.prevSide = 0;
@@ -550,11 +550,12 @@ export class Dogfight {
   update(dt) {
     if (!this.active) return;
     this.t += dt;
-    // ล็อกเป้า -> 1 วินาทีต่อมาลำหน้าหลบ (ควงสว่าน + พลุ)
+    // ล็อกเป้า -> 1 วินาทีต่อมาลำหน้าหลบด้วยท่าประจำลำ (ทุกท่าปล่อยพลุลวงกลางท่า)
     if (this.t >= this.nextLock && this.lockAt < 0) { this.lockAt = this.t; this.events.push('lock'); }
     if (this.lockAt >= 0 && this.t - this.lockAt > 1.0) {
-      if (this.leader.playTrick('roll')) this.events.push('evade');
-      this.lockAt = -1; this.nextLock = this.t + 5 + Math.random() * 3;
+      if (this.leader.playTrick(this.evadeTrick)) this.events.push('evade');
+      // ท่ายาวกว่า (ตีลังกา/คอบร้า) -> รอนานขึ้นก่อนล็อกครั้งถัดไป
+      this.lockAt = -1; this.nextLock = this.t + (TRICKS[this.evadeTrick]?.dur ?? 1.6) + 4 + Math.random() * 3;
     }
     // เสียงเฉียดผ่านเมื่อลำหน้าตัดผ่านจุดกึ่งกลาง
     const side = Math.sign(Math.sin(this.leader.modeT * 0.55));
