@@ -128,7 +128,7 @@ export function makeClouds(count = 12, aspect = 0.5628) {
     const size = 0.22 + Math.random() * 0.22;
     s.scale.set(size * 1.6, size, 1);
     s.position.set((Math.random() - 0.5) * 1.2, (Math.random() * 2 - 1) * halfH, 0.03 + Math.random() * 0.16);
-    s.userData = { speed: 0.05 + Math.random() * 0.05, maxOp: 0.35 + Math.random() * 0.3 };
+    s.userData = { speed: 0.05 + Math.random() * 0.05, maxOp: 0.16 + Math.random() * 0.16 };   // บางลง (เดิม 0.35–0.65)
     group.add(s); items.push(s);
   }
   // rot = หมุนรูปเมฆบนจอ (เรเดียน): ถือมือถือตะแคงโดยจอยังเป็นแนวตั้ง ต้องหมุน 90° ไม่งั้นเมฆจะดูเป็นแท่งตั้ง
@@ -237,45 +237,6 @@ export function makeFlares(max = 40) {
     }
   };
   return group;
-}
-
-// ---------- ฟ้าแลบในเมฆ ----------
-/** เพิ่มฟ้าแลบให้ชั้นเมฆ: แวบสว่างในก้อนเมฆสุ่มทุก 4–10 วินาที; update คืนค่าความสว่าง 0..1 */
-export function addLightning(clouds) {
-  const flash = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTex(), color: 0xcfe0ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
-  }));
-  flash.scale.set(0.55, 0.4, 1);
-  clouds.add(flash);
-  let wait = 3 + Math.random() * 4, t = -1;
-  // รูปแบบแวบ: สว่าง-ดับ-สว่างน้อย-ดับ (วินาที, ความสว่าง)
-  const pattern = [[0, 1], [0.06, 0.15], [0.12, 0.8], [0.2, 0.05], [0.28, 0.45], [0.42, 0]];
-  const level = (x) => {
-    for (let i = 1; i < pattern.length; i++) if (x < pattern[i][0]) {
-      const [a, va] = pattern[i - 1], [b, vb] = pattern[i]; return va + (vb - va) * (x - a) / (b - a);
-    }
-    return 0;
-  };
-  clouds.userData.updateLightning = (dt, enabled, onStrike) => {
-    if (t < 0) {
-      if (!enabled) { flash.material.opacity = 0; return 0; }
-      wait -= dt;
-      if (wait <= 0) {
-        const kids = clouds.children.filter((c) => c !== flash);
-        const c = kids[Math.floor(Math.random() * kids.length)];
-        flash.position.copy(c.position); flash.position.z += 0.01;
-        t = 0; onStrike && onStrike();
-      }
-      return 0;
-    }
-    t += dt;
-    const v = level(t);
-    flash.material.opacity = v;
-    flash.material.rotation = clouds.userData.rot ?? 0;
-    if (t > 0.45) { t = -1; wait = 4 + Math.random() * 6; flash.material.opacity = 0; }
-    return v;
-  };
-  return clouds;
 }
 
 // ---------- การบิน ----------

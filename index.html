@@ -10,11 +10,11 @@
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
       "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js",
-      "./jets.js": "./jets.js?v=20261130230826",
-      "./jet-models.js": "./jet-models.js?v=20261130230826",
-      "./effects.js": "./effects.js?v=20261130230826",
-      "./fx-runtime.js": "./fx-runtime.js?v=20261130230826",
-      "./audio.js": "./audio.js?v=20261130230826"
+      "./jets.js": "./jets.js?v=20261130231436",
+      "./jet-models.js": "./jet-models.js?v=20261130231436",
+      "./effects.js": "./effects.js?v=20261130231436",
+      "./fx-runtime.js": "./fx-runtime.js?v=20261130231436",
+      "./audio.js": "./audio.js?v=20261130231436"
     }
   }
   </script>
@@ -207,7 +207,7 @@
     import { MindARThree } from 'mindar-image-three';
     import { JETS, CARD_ASPECT } from './jets.js';
     import { makePlaceholderJet, fitToCard } from './jet-models.js';
-    import { makeAfterburner, makeClouds, addLightning, FlightController, Dogfight, TRICKS } from './effects.js';
+    import { makeAfterburner, makeClouds, FlightController, Dogfight, TRICKS } from './effects.js';
     import { createJetFx } from './fx-runtime.js';
     import { SoundFX } from './audio.js';
 
@@ -233,7 +233,7 @@
 
       const mindarThree = new MindARThree({
         container: $('#ar'),
-        imageTargetSrc: './targets.mind?v=20261130230826',
+        imageTargetSrc: './targets.mind?v=20261130231436',
         maxTrack: 2,                              // 2 = ดวลสองการ์ดได้
         uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes',
         filterMinCF: 0.0001, filterBeta: 0.001,   // ลดอาการสั่นของโมเดล
@@ -265,7 +265,7 @@
         anchor.group.add(box);
         box.add(shadow);
 
-        const clouds = addLightning(makeClouds(12, CARD_ASPECT));
+        const clouds = makeClouds(9, CARD_ASPECT);
         box.add(clouds);
 
         const flight = new FlightController(jet.lift ?? 0.25);
@@ -473,7 +473,7 @@
       renderer.setAnimationLoop(() => {
         const dt = Math.min(clock.getDelta(), 0.05);
         const t = clock.elapsedTime;
-        let anyFound = false, power = 0, flashLevel = 0;
+        let anyFound = false, power = 0;
         checkDuplicates();
         updateDogfight(dt);
         for (const s of slots) {
@@ -501,15 +501,11 @@
           // จอแนวตั้ง (ถือตะแคงโดยไม่หมุนจอ) -> หมุนรูปเมฆ 90° ให้เมฆยาวตามแนวนอนในสายตาผู้ใช้
           const cloudRot = innerHeight > innerWidth ? Math.PI / 2 : 0;
           if (s.clouds.visible) s.clouds.userData.update(dt, 0.6 + s.flight.power * 1.6, s.cloudFade, cloudRot);
-          // ฟ้าแลบในเมฆ + เสียงฟ้าร้องตามหลัง
-          flashLevel = Math.max(flashLevel, s.clouds.userData.updateLightning(dt, settings.clouds && s.cloudFade > 0.5,
-            () => { if (settings.sound) sound.thunder(0.4 + Math.random() * 0.9); }));
           // เส้นไอน้ำ + พลุลวง + เสียงตามท่าบิน
           s.fx.update(dt, settings);
           if (s.mixer) s.mixer.update(dt);
           s.flight.root.traverse((o) => { if (o.userData.flame) o.scale.y = 0.85 + Math.random() * 0.3; });
         }
-        hemi.intensity = 1.6 + flashLevel * 2.2;          // ฟ้าแลบส่องเครื่องบินให้สว่างวาบ
         sound.setEngine(settings.burner ? power : power * 0.4, anyFound && settings.sound);
         renderer.render(scene, camera);
       });
