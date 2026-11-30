@@ -71,7 +71,8 @@
     #controls .ico { font-size: 16px; line-height: 1; }
     #controls .lbl { font-size: 10px; line-height: 1.1; white-space: nowrap; }
     #controls .gap { height: 4px; }
-    @media (min-height: 520px) { #controls button { width: 66px; height: 52px; } #controls .ico { font-size: 19px; } #controls .lbl { font-size: 11px; } }
+    /* จอที่ด้านสั้นยาวพอ (วัดจาก HUD ไม่ใช่จอจริง เพราะ HUD อาจถูกหมุน) -> ปุ่มใหญ่ขึ้น */
+    #hud.roomy #controls button { width: 66px; height: 52px; } #hud.roomy #controls .ico { font-size: 19px; } #hud.roomy #controls .lbl { font-size: 11px; }
   </style>
 </head>
 <body>
@@ -135,6 +136,7 @@
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     function layout() {
       const vw = innerWidth, vh = innerHeight;
+      hud.classList.toggle('roomy', Math.min(vw, vh) >= 480);
       if (vw >= vh) {                              // เบราว์เซอร์เป็นแนวนอนอยู่แล้ว
         hud.style.width = vw + 'px'; hud.style.height = vh + 'px'; hud.style.transform = 'none';
       } else {                                     // จอแนวตั้ง -> หมุน HUD
