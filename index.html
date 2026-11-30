@@ -47,19 +47,26 @@
       padding: 7px 14px; border-radius: 999px; font-size: 13px; color: #fff;
       background: #000a; backdrop-filter: blur(6px); display: none; white-space: nowrap; }
 
-    /* แผงข้อมูล: การ์ดเล็กมุมซ้ายล่าง */
-    #info { position: absolute; left: 12px; bottom: 12px; width: min(330px, 44%); color: #fff; box-sizing: border-box;
-      padding: 10px 12px; border-radius: 14px; background: #0b1220cc; backdrop-filter: blur(8px);
-      border: 1px solid #ffffff22; transform: translateX(-120%); transition: transform .35s ease; }
+    /* แผงข้อมูล: การ์ดเล็กมุมซ้ายล่าง — ย่อเหลือชื่อเองหลัง 6 วิ, แตะเพื่อสลับ */
+    #info { position: absolute; left: 10px; bottom: 10px; width: min(240px, 34%); color: #fff; box-sizing: border-box;
+      padding: 7px 9px; border-radius: 11px; background: #0b1220c4; backdrop-filter: blur(8px); cursor: pointer;
+      border: 1px solid #ffffff22; transform: translateX(-120%); transition: transform .35s ease, width .3s ease; }
     #info.show { transform: translateX(0); }
-    #info .bar { height: 3px; border-radius: 3px; margin-bottom: 7px; }
-    #info .name { font-size: 18px; font-weight: 800; font-style: italic; line-height: 1.15; }
-    #info .role { font-size: 10px; letter-spacing: 1.3px; text-transform: uppercase; opacity: .7; margin: 2px 0 7px; }
-    #info .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-    #info .stat { background: #ffffff10; border-radius: 8px; padding: 5px 4px; text-align: center; }
-    #info .stat b { display: block; font-size: 13px; white-space: nowrap; }
-    #info .stat span { font-size: 10px; opacity: .7; }
-    #info .credit { margin-top: 5px; font-size: 9.5px; opacity: .55; line-height: 1.3; }
+    #info .bar { height: 2px; border-radius: 2px; margin-bottom: 5px; }
+    #info .name { font-size: 14px; font-weight: 800; font-style: italic; line-height: 1.15; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; }
+    #info .name::after { content: ' ▾'; font-style: normal; font-size: 10px; opacity: .6; }
+    #info .role { font-size: 8.5px; letter-spacing: 1px; text-transform: uppercase; opacity: .65; margin: 1px 0 5px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #info .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+    #info .stat { background: #ffffff10; border-radius: 6px; padding: 3px 2px; text-align: center; }
+    #info .stat b { display: block; font-size: 11px; white-space: nowrap; }
+    #info .stat span { display: block; font-size: 8px; opacity: .65; white-space: nowrap; }
+    #info .credit { margin-top: 4px; font-size: 8px; opacity: .5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #info.mini { width: auto; max-width: 34%; padding: 5px 9px; }
+    #info.mini .role, #info.mini .stats, #info.mini .credit { display: none; }
+    #info.mini .bar { margin-bottom: 3px; }
+    #info.mini .name::after { content: ' ▸'; }
 
     /* ปุ่ม: แถบแนวตั้งชิดขอบขวา — ปุ่มสี่เหลี่ยมเล็ก ไอคอนบน ชื่อล่าง (ใส่ได้ 7 ปุ่มบนจอเตี้ย 375px) */
     #controls { position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
@@ -337,8 +344,13 @@
         infoEl.querySelector(`[data-k="${k}"]`).textContent = jet[k];
       const c = jet.credit;
       infoEl.querySelector('.credit').textContent = c ? `โมเดล 3D: "${c.title}" โดย ${c.author} (${c.license})` : '';
+      infoEl.classList.remove('mini');
       infoEl.classList.add('show');
+      clearTimeout(infoTimer);
+      infoTimer = setTimeout(() => infoEl.classList.add('mini'), 6000);   // ย่อเหลือชื่อหลัง 6 วิ
     }
+    let infoTimer = 0;
+    infoEl.addEventListener('click', () => { clearTimeout(infoTimer); infoEl.classList.toggle('mini'); });
     function hideInfo() { infoEl.classList.remove('show'); }
 
     $('#startBtn').addEventListener('click', start);
