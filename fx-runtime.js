@@ -31,8 +31,8 @@ export function createJetFx(parent, flight, jet, sound) {
       void main(){ float rim = 1.0 - abs(dot(vN, vV));          // ขอบกรวยเห็นชัดกว่าตรงกลาง
         float band = smoothstep(0.15, 0.75, vT) * (1.0 - smoothstep(0.85, 1.0, vT));
         float n = 0.75 + 0.25 * sin(vT * 40.0 - uTime * 30.0);
-        float a = uOp * band * (0.35 + 0.65 * rim) * n;
-        gl_FragColor = vec4(vec3(1.0), a * 0.8); }`,
+        float a = uOp * band * (0.5 + 0.5 * rim) * n;
+        gl_FragColor = vec4(vec3(1.0), min(1.0, a * 1.25)); }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
   });
   const vaporCone = new THREE.Mesh(coneGeo, coneMat);
@@ -134,8 +134,8 @@ export function createJetFx(parent, flight, jet, sound) {
       const u = r.userData.age / 0.9;
       if (u < 0) { r.material.opacity = 0; continue; }
       if (u >= 1) { r.visible = false; continue; }
-      r.scale.setScalar(0.05 + 0.75 * Math.sqrt(u));
-      r.material.opacity = 0.85 * (1 - u);
+      r.scale.setScalar(0.04 + 0.5 * Math.sqrt(u));          // ขยายไปราวครึ่งการ์ด ไม่บังการ์ดทั้งใบ
+      r.material.opacity = 0.7 * (1 - u) * (1 - u);
     }
     if (flashS.visible) {
       flashAge += dt; const u = flashAge / 0.25;
