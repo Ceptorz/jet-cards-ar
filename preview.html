@@ -9,11 +9,11 @@
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-      "./jets.js": "./jets.js?v=20261130223615",
-      "./jet-models.js": "./jet-models.js?v=20261130223615",
-      "./effects.js": "./effects.js?v=20261130223615",
-      "./fx-runtime.js": "./fx-runtime.js?v=20261130223615",
-      "./audio.js": "./audio.js?v=20261130223615"
+      "./jets.js": "./jets.js?v=20261130223749",
+      "./jet-models.js": "./jet-models.js?v=20261130223749",
+      "./effects.js": "./effects.js?v=20261130223749",
+      "./fx-runtime.js": "./fx-runtime.js?v=20261130223749",
+      "./audio.js": "./audio.js?v=20261130223749"
     }
   }
   </script>
@@ -88,10 +88,10 @@
       scene.add(f2.pivot);
       const fx2 = createJetFx(scene, f2, jet2, sound);
       duel = { card: card2, flight: f2, fx: fx2, burner: null, jet: jet2 };
-      f2.root.add(fitToCard(makePlaceholderJet(jet2), jet2));
+      const ph2 = fitToCard(makePlaceholderJet(jet2), jet2); f2.root.add(ph2);
       loader.load(`./models/${jet2.id}.glb`, (g) => {
         if (!duel || duel.flight !== f2) return;
-        f2.root.clear(); f2.root.add(fitToCard(g.scene, jet2));
+        f2.root.remove(ph2); f2.root.add(fitToCard(g.scene, jet2));   // เอาออกเฉพาะตัวแทน (กรวยไอน้ำยังอยู่)
         duel.burner = makeAfterburner(jet2.nozzles, (jet2.scale ?? 0.85) / 0.85); f2.root.add(duel.burner);
       });
       df.c1.copy(card2.position); df.c1.z = 0;
@@ -121,11 +121,11 @@
       flight.setMode(settings.mode); flight.playIntro();
       scene.add(flight.pivot);
       const f = flight;
-      f.root.add(fitToCard(makePlaceholderJet(jet), jet));
+      const ph = fitToCard(makePlaceholderJet(jet), jet); f.root.add(ph);
       msg.textContent = `${jet.name}: กำลังโหลด models/${jet.id}.glb ...`;
       loader.load(`./models/${jet.id}.glb`, (gltf) => {
         if (f !== flight) return;           // ผู้ใช้กดเปลี่ยนลำไปแล้ว
-        f.root.clear(); model = fitToCard(gltf.scene, jet); f.root.add(model);
+        f.root.remove(ph); model = fitToCard(gltf.scene, jet); f.root.add(model);   // เอาออกเฉพาะตัวแทน
         if (jet.nozzles) { burner = makeAfterburner(jet.nozzles, (jet.scale ?? 0.85) / 0.85); f.root.add(burner); }
         msg.textContent = `${jet.name}: ใช้ models/${jet.id}.glb — ลากเมาส์เพื่อหมุนมุมมอง, ล้อเมาส์เพื่อซูม` +
           (jet.credit ? ` · โมเดลโดย ${jet.credit.author} (${jet.credit.license})` : '');
