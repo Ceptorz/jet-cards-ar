@@ -15,83 +15,161 @@
   </script>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #000;
-      font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif; }
+      font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+      -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
     #ar { position: fixed; inset: 0; }
 
-    /* หน้าเริ่ม */
-    #start { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center;
-      color: #fff; background: radial-gradient(circle at 50% 30%, #1d2a44, #05070c 70%); }
-    #start h1 { margin: 0; font-size: 30px; letter-spacing: 2px; font-style: italic; }
-    #start p { margin: 0; opacity: .8; line-height: 1.6; max-width: 340px; }
-    #startBtn { font-size: 18px; padding: 14px 36px; border: 0; border-radius: 999px; cursor: pointer;
+    /* ===== ชั้น HUD แนวนอน =====
+       ถ้าจอมือถือยังเป็นแนวตั้ง (ปิดหมุนจออัตโนมัติ) สคริปต์จะหมุนชั้นนี้ 90° ให้อ่านได้ตอนถือแนวนอน
+       ถ้าเบราว์เซอร์หมุนเป็นแนวนอนเอง จะไม่หมุนซ้ำ ลูกทุกตัวใน #hud วางตำแหน่งตามพิกัดแนวนอน */
+    #hud { position: fixed; top: 0; left: 0; z-index: 20; pointer-events: none; transform-origin: 0 0;
+      transition: transform .25s ease; }
+    #hud > * { pointer-events: auto; }
+
+    /* หน้าเริ่ม (แนวนอน: ข้อความซ้าย ภาพมือถือขวา) */
+    #start { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6vmin;
+      padding: 16px 24px; box-sizing: border-box; color: #fff; text-align: left;
+      background: radial-gradient(circle at 30% 30%, #1d2a44, #05070c 70%); }
+    #start .txt { display: flex; flex-direction: column; gap: 12px; max-width: 360px; }
+    #start h1 { margin: 0; font-size: clamp(24px, 6vmin, 34px); letter-spacing: 2px; font-style: italic; }
+    #start p { margin: 0; opacity: .8; line-height: 1.55; font-size: 15px; }
+    #start .tip { font-size: 13px; opacity: .7; }
+    #startBtn { align-self: flex-start; font-size: 18px; padding: 12px 34px; border: 0; border-radius: 999px; cursor: pointer;
       color: #fff; background: linear-gradient(90deg, #ff6a00, #ee0979); box-shadow: 0 6px 24px #ee097966; }
     #startBtn:disabled { opacity: .6; }
-    #err { color: #ff8a8a; font-size: 14px; max-width: 360px; }
+    #err { color: #ff8a8a; font-size: 13px; }
+    #start a { color: #ffb37a; font-size: 13px; }
+    /* ภาพประกอบ: มือถือแนวนอนส่องการ์ด */
+    #start svg { width: min(34vmax, 260px); height: auto; flex: none; }
 
     /* ป้ายสถานะ */
-    #status { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
-      padding: 8px 16px; border-radius: 999px; font-size: 14px; color: #fff;
+    #status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+      padding: 7px 14px; border-radius: 999px; font-size: 13px; color: #fff;
       background: #000a; backdrop-filter: blur(6px); display: none; white-space: nowrap; }
 
-    /* แผงข้อมูล */
-    #info { position: fixed; left: 12px; right: 12px; bottom: 14px; z-index: 10; color: #fff;
-      padding: 14px 16px; border-radius: 16px; background: #0b1220cc; backdrop-filter: blur(8px);
-      border: 1px solid #ffffff22; transform: translateY(140%); transition: transform .35s ease; }
-    #info.show { transform: translateY(0); }
-    #info .name { font-size: 22px; font-weight: 800; font-style: italic; }
-    #info .role { font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; opacity: .7; margin-bottom: 10px; }
-    #info .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    #info .stat { background: #ffffff10; border-radius: 10px; padding: 8px; text-align: center; }
-    #info .stat b { display: block; font-size: 15px; }
-    #info .stat span { font-size: 11px; opacity: .7; }
-    #info .credit { margin-top: 6px; font-size: 11px; opacity: .55; text-align: center; }
-    #start a { color: #ffb37a; font-size: 13px; }
-    #info .hint { margin-top: 8px; font-size: 12px; opacity: .6; text-align: center; }
-    #info .bar { height: 3px; border-radius: 3px; margin-bottom: 10px; }
-    /* ปุ่มท่าบิน/เอฟเฟกต์ */
-    #controls { position: fixed; top: 60px; right: 10px; z-index: 11; display: none; flex-direction: column; gap: 8px; }
-    #controls button { min-width: 92px; padding: 9px 12px; border-radius: 12px; border: 1px solid #ffffff33;
-      color: #fff; background: #0b1220b3; backdrop-filter: blur(6px); font-size: 14px; text-align: left; cursor: pointer; }
+    /* แผงข้อมูล: การ์ดเล็กมุมซ้ายล่าง */
+    #info { position: absolute; left: 12px; bottom: 12px; width: min(330px, 44%); color: #fff; box-sizing: border-box;
+      padding: 10px 12px; border-radius: 14px; background: #0b1220cc; backdrop-filter: blur(8px);
+      border: 1px solid #ffffff22; transform: translateX(-120%); transition: transform .35s ease; }
+    #info.show { transform: translateX(0); }
+    #info .bar { height: 3px; border-radius: 3px; margin-bottom: 7px; }
+    #info .name { font-size: 18px; font-weight: 800; font-style: italic; line-height: 1.15; }
+    #info .role { font-size: 10px; letter-spacing: 1.3px; text-transform: uppercase; opacity: .7; margin: 2px 0 7px; }
+    #info .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    #info .stat { background: #ffffff10; border-radius: 8px; padding: 5px 4px; text-align: center; }
+    #info .stat b { display: block; font-size: 13px; white-space: nowrap; }
+    #info .stat span { font-size: 10px; opacity: .7; }
+    #info .credit { margin-top: 5px; font-size: 9.5px; opacity: .55; line-height: 1.3; }
+
+    /* ปุ่ม: แถบแนวตั้งชิดขอบขวา */
+    #controls { position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+      display: none; flex-direction: column; gap: 6px; }
+    #controls button { display: flex; align-items: center; gap: 6px; min-width: 108px; min-height: 40px;
+      padding: 6px 10px; border-radius: 12px; border: 1px solid #ffffff33; color: #fff;
+      background: #0b1220b3; backdrop-filter: blur(6px); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
     #controls button.on { background: linear-gradient(90deg, #ff6a00cc, #ee0979cc); border-color: transparent; }
-    #controls hr { width: 100%; border: 0; border-top: 1px solid #ffffff22; margin: 2px 0; }
+    #controls hr { width: 100%; border: 0; border-top: 1px solid #ffffff22; margin: 1px 0; }
+    #controls .ico { width: 20px; text-align: center; }
+    /* จอเตี้ยมาก (มือถือเล็ก) -> ปุ่มเหลือแค่ไอคอน */
+    @media (max-height: 380px), (max-width: 380px) {
+      #controls button { min-width: 0; }
+      #hud.short #controls .lbl { display: none; }
+    }
   </style>
 </head>
 <body>
   <div id="ar"></div>
 
-  <div id="start">
-    <h1>JET CARDS AR</h1>
-    <p>ส่องกล้องไปที่การ์ดเครื่องบินรบ<br>แล้วเครื่องบิน 3 มิติจะปรากฏขึ้นบนการ์ด</p>
-    <button id="startBtn">เริ่มสแกน</button>
-    <div id="err"></div>
-    <a href="https://github.com/Ceptorz/jet-cards-ar/blob/main/CREDITS.md" target="_blank" rel="noopener">เครดิตโมเดล 3D และไลบรารี</a>
-  </div>
-
-  <div id="status"></div>
-
-  <div id="controls">
-    <button data-mode="show" class="on">✈️ โชว์</button>
-    <button data-mode="orbit">🔄 บินวน</button>
-    <button data-mode="figure8">〰️ บินไปมา</button>
-    <button data-replay>🛬 บินเข้าใหม่</button>
-    <hr>
-    <button data-fx="burner" class="on">🔥 ไอพ่น</button>
-    <button data-fx="clouds" class="on">☁️ เมฆ</button>
-  </div>
-
-  <div id="info">
-    <div class="bar"></div>
-    <div class="name"></div>
-    <div class="role"></div>
-    <div class="stats">
-      <div class="stat"><b data-k="speed"></b><span>ความเร็วสูงสุด</span></div>
-      <div class="stat"><b data-k="range"></b><span>พิสัยบิน</span></div>
-      <div class="stat"><b data-k="ceiling"></b><span>เพดานบิน</span></div>
+  <div id="hud">
+    <div id="start">
+      <div class="txt">
+        <h1>JET CARDS AR</h1>
+        <p>ถือมือถือ<b>แนวนอน</b> แล้วส่องกล้องไปที่การ์ดเครื่องบินรบ เครื่องบิน 3 มิติจะบินเข้ามาบนการ์ด</p>
+        <div class="tip">ไม่ต้องเปิดหมุนจออัตโนมัติ ปุ่มและข้อความจะหมุนตามมือถือเอง</div>
+        <button id="startBtn">เริ่มสแกน</button>
+        <div id="err"></div>
+        <a href="https://github.com/Ceptorz/jet-cards-ar/blob/main/CREDITS.md" target="_blank" rel="noopener">เครดิตโมเดล 3D และไลบรารี</a>
+      </div>
+      <svg viewBox="0 0 260 170" aria-hidden="true">
+        <rect x="40" y="96" width="180" height="62" rx="6" fill="#1b2a44" stroke="#5a7bb0" stroke-width="2" transform="skewX(-18) translate(30 0)"/>
+        <path d="M112 128 l26 -9 l-4 9 l4 9 z" fill="#ff7a1a"/>
+        <rect x="58" y="8" width="150" height="80" rx="12" fill="#0b1220" stroke="#e6ecf5" stroke-width="3"/>
+        <rect x="68" y="16" width="130" height="64" rx="5" fill="#16233a"/>
+        <path d="M118 52 l22 -8 l-3 8 l3 8 z" fill="#ff7a1a"/>
+        <circle cx="203" cy="48" r="3" fill="#e6ecf5"/>
+        <path d="M133 88 v6" stroke="#e6ecf5" stroke-width="2" stroke-dasharray="2 3"/>
+      </svg>
     </div>
-    <div class="hint">เลือกท่าบินและเอฟเฟกต์ได้จากปุ่มด้านขวา</div>
-    <div class="credit"></div>
+
+    <div id="status"></div>
+
+    <div id="controls">
+      <button data-mode="show" class="on"><span class="ico">✈️</span><span class="lbl">โชว์</span></button>
+      <button data-mode="orbit"><span class="ico">🔄</span><span class="lbl">บินวน</span></button>
+      <button data-mode="figure8"><span class="ico">〰️</span><span class="lbl">บินไปมา</span></button>
+      <button data-replay><span class="ico">🛬</span><span class="lbl">บินเข้าใหม่</span></button>
+      <hr>
+      <button data-fx="burner" class="on"><span class="ico">🔥</span><span class="lbl">ไอพ่น</span></button>
+      <button data-fx="clouds" class="on"><span class="ico">☁️</span><span class="lbl">เมฆ</span></button>
+      <hr>
+      <button id="flip" title="กลับด้านปุ่ม/ข้อความ"><span class="ico">↻</span><span class="lbl">กลับด้าน</span></button>
+    </div>
+
+    <div id="info">
+      <div class="bar"></div>
+      <div class="name"></div>
+      <div class="role"></div>
+      <div class="stats">
+        <div class="stat"><b data-k="speed"></b><span>ความเร็วสูงสุด</span></div>
+        <div class="stat"><b data-k="range"></b><span>พิสัยบิน</span></div>
+        <div class="stat"><b data-k="ceiling"></b><span>เพดานบิน</span></div>
+      </div>
+      <div class="credit"></div>
+    </div>
   </div>
+
+  <script>
+  // ===== จัดวาง HUD แนวนอน โดยไม่พึ่งการหมุนจอของมือถือ =====
+  {
+    const hud = document.getElementById('hud');
+    // turn = +1: ถือมือถือหมุนทวนเข็ม (หัวมือถือไปทางซ้าย) -> หมุน HUD ตามเข็ม 90°
+    // turn = -1: หมุนตามเข็ม (หัวมือถือไปทางขวา)        -> หมุน HUD ทวนเข็ม 90°
+    let turn = 1, manual = false;
+    const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    function layout() {
+      const vw = innerWidth, vh = innerHeight;
+      if (vw >= vh) {                              // เบราว์เซอร์เป็นแนวนอนอยู่แล้ว
+        hud.style.width = vw + 'px'; hud.style.height = vh + 'px'; hud.style.transform = 'none';
+      } else {                                     // จอแนวตั้ง -> หมุน HUD
+        hud.style.width = vh + 'px'; hud.style.height = vw + 'px';
+        hud.style.transform = turn > 0 ? `translate(${vw}px, 0) rotate(90deg)` : `translate(0, ${vh}px) rotate(-90deg)`;
+      }
+      hud.classList.toggle('short', Math.min(vw, vh) < 380);
+    }
+    function onMotion(e) {
+      if (manual) return;
+      const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+      const x = isIOS ? -g.x : g.x;                // iOS รายงานแรงโน้มถ่วงกลับทิศกับ Android
+      if (Math.abs(x) > 6 && Math.abs(x) > Math.abs(g.y || 0)) {
+        const t = x > 0 ? 1 : -1;
+        if (t !== turn) { turn = t; layout(); }
+      }
+    }
+    addEventListener('resize', layout);
+    addEventListener('orientationchange', () => setTimeout(layout, 200));
+    addEventListener('devicemotion', onMotion);
+    // iOS ต้องขอสิทธิ์เซ็นเซอร์จากการกดปุ่ม
+    document.getElementById('startBtn').addEventListener('click', () => {
+      if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission)
+        DeviceMotionEvent.requestPermission().catch(() => {});
+    });
+    document.getElementById('flip').addEventListener('click', (e) => {
+      e.stopPropagation(); manual = true; turn = -turn; layout();
+    });
+    layout();
+  }
+  </script>
 
   <script type="module">
     import * as THREE from 'three';
