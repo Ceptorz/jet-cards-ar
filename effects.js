@@ -145,6 +145,134 @@ export function makeClouds(count = 12, aspect = 0.5628) {
   return group;
 }
 
+// ---------- เส้นไอน้ำ / ควัน (อนุภาคแบบ sprite) ----------
+let _puffTex;
+const puffTex = () => (_puffTex ??= radialTexture([
+  [0, 'rgba(255,255,255,0.9)'], [0.4, 'rgba(255,255,255,0.45)'], [1, 'rgba(255,255,255,0)'],
+]));
+/**
+ * กลุ่มอนุภาคควัน/ไอน้ำ ใส่ไว้ใน anchor ของการ์ด (ไม่ขยับตามเครื่องบิน จึงเห็นเป็นเส้นลากตามหลัง)
+ * emit(localPos, {strength, color, life, size0, size1, vel})
+ */
+export function makePuffs(max = 420) {
+  const group = new THREE.Group();
+  const items = [];
+  for (let i = 0; i < max; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex(), transparent: true, depthWrite: false, opacity: 0 }));
+    sp.visible = false; sp.userData = { age: 0, life: 1, op: 0, s0: 0.01, s1: 0.04, vel: new THREE.Vector3() };
+    group.add(sp); items.push(sp);
+  }
+  let next = 0;
+  group.userData.emit = (pos, o = {}) => {
+    const sp = items[next]; next = (next + 1) % max;
+    const d = sp.userData;
+    sp.position.copy(pos); sp.visible = true;
+    d.age = 0; d.life = o.life ?? 1.3; d.op = o.strength ?? 0.6;
+    d.s0 = o.size0 ?? 0.012; d.s1 = o.size1 ?? 0.045;
+    d.vel.copy(o.vel ?? new THREE.Vector3(0, 0, 0.01));
+    sp.material.color.set(o.color ?? 0xffffff);
+  };
+  group.userData.update = (dt) => {
+    for (const sp of items) {
+      if (!sp.visible) continue;
+      const d = sp.userData; d.age += dt;
+      const u = d.age / d.life;
+      if (u >= 1) { sp.visible = false; continue; }
+      sp.position.addScaledVector(d.vel, dt);
+      sp.scale.setScalar(d.s0 + (d.s1 - d.s0) * Math.sqrt(u));
+      sp.material.opacity = d.op * (1 - u) * Math.min(1, u * 8);
+    }
+  };
+  group.userData.clear = () => items.forEach((sp) => (sp.visible = false));
+  return group;
+}
+
+// ---------- พลุลวง (flare) ----------
+/** พลุลวง: จุดไฟสว่างร่วงจากใต้ท้องเครื่อง กระจายออกสองข้าง แล้วตกลงหาการ์ด ทิ้งควันจาง ๆ */
+export function makeFlares(max = 40) {
+  const group = new THREE.Group();
+  const items = [];
+  for (let i = 0; i < max; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex(), color: 0xffc070, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
+    }));
+    sp.visible = false; sp.userData = { age: 0, life: 2.2, vel: new THREE.Vector3() };
+    group.add(sp); items.push(sp);
+  }
+  let next = 0;
+  /** burst(origin, back, right, n) — ทุกค่าอยู่ในพิกัดของ group (การ์ด) */
+  group.userData.burst = (origin, back, right, n = 8) => {
+    for (let i = 0; i < n; i++) {
+      const sp = items[next]; next = (next + 1) % max;
+      const side = i % 2 ? 1 : -1, k = Math.floor(i / 2);
+      sp.position.copy(origin); sp.visible = true;
+      sp.userData.age = -k * 0.09;                       // ปล่อยเป็นคู่ ๆ ต่อเนื่อง
+      sp.userData.life = 1.8 + Math.random() * 0.6;
+      sp.userData.vel.copy(back).multiplyScalar(0.18 + Math.random() * 0.08)
+        .addScaledVector(right, side * (0.12 + k * 0.03 + Math.random() * 0.05))
+        .add(new THREE.Vector3(0, 0, 0.06 + Math.random() * 0.04));
+      sp.material.opacity = 0;
+    }
+  };
+  // คืนตำแหน่งพลุที่กำลังลุก เพื่อให้หน้าเว็บปล่อยควันตาม
+  group.userData.update = (dt, onSmoke) => {
+    for (const sp of items) {
+      if (!sp.visible) continue;
+      const d = sp.userData; d.age += dt;
+      if (d.age < 0) continue;                          // ยังไม่ถึงคิวปล่อย
+      const u = d.age / d.life;
+      if (u >= 1) { sp.visible = false; continue; }
+      d.vel.multiplyScalar(Math.exp(-1.6 * dt));        // แรงต้านอากาศ
+      d.vel.z -= 0.22 * dt;                             // ตกลงหาการ์ด
+      sp.position.addScaledVector(d.vel, dt);
+      if (sp.position.z < 0.01) { sp.position.z = 0.01; d.vel.set(0, 0, 0); }
+      const flick = 0.75 + Math.random() * 0.25;
+      sp.material.opacity = (u < 0.75 ? 1 : (1 - u) / 0.25) * flick;
+      sp.scale.setScalar(0.035 * (1 - u * 0.5) * flick);
+      if (onSmoke && Math.random() < 0.6) onSmoke(sp.position, 1 - u);
+    }
+  };
+  return group;
+}
+
+// ---------- ฟ้าแลบในเมฆ ----------
+/** เพิ่มฟ้าแลบให้ชั้นเมฆ: แวบสว่างในก้อนเมฆสุ่มทุก 4–10 วินาที; update คืนค่าความสว่าง 0..1 */
+export function addLightning(clouds) {
+  const flash = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex(), color: 0xcfe0ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
+  }));
+  flash.scale.set(0.55, 0.4, 1);
+  clouds.add(flash);
+  let wait = 3 + Math.random() * 4, t = -1;
+  // รูปแบบแวบ: สว่าง-ดับ-สว่างน้อย-ดับ (วินาที, ความสว่าง)
+  const pattern = [[0, 1], [0.06, 0.15], [0.12, 0.8], [0.2, 0.05], [0.28, 0.45], [0.42, 0]];
+  const level = (x) => {
+    for (let i = 1; i < pattern.length; i++) if (x < pattern[i][0]) {
+      const [a, va] = pattern[i - 1], [b, vb] = pattern[i]; return va + (vb - va) * (x - a) / (b - a);
+    }
+    return 0;
+  };
+  clouds.userData.updateLightning = (dt, enabled, onStrike) => {
+    if (t < 0) {
+      if (!enabled) { flash.material.opacity = 0; return 0; }
+      wait -= dt;
+      if (wait <= 0) {
+        const kids = clouds.children.filter((c) => c !== flash);
+        const c = kids[Math.floor(Math.random() * kids.length)];
+        flash.position.copy(c.position); flash.position.z += 0.01;
+        t = 0; onStrike && onStrike();
+      }
+      return 0;
+    }
+    t += dt;
+    const v = level(t);
+    flash.material.opacity = v;
+    if (t > 0.45) { t = -1; wait = 4 + Math.random() * 6; flash.material.opacity = 0; }
+    return v;
+  };
+  return clouds;
+}
+
 // ---------- การบิน ----------
 export const MODES = {
   show:   'โชว์',      // ลอยกลางการ์ดหมุนรอบตัว
@@ -152,6 +280,12 @@ export const MODES = {
   figure8:'บินไปมา',   // บินเลขแปดข้ามการ์ด
 };
 const ease = (u) => 1 - Math.pow(1 - Math.min(1, Math.max(0, u)), 3);
+const smoother = (u) => { u = Math.min(1, Math.max(0, u)); return u * u * u * (u * (u * 6 - 15) + 10); };
+export const TRICKS = {
+  roll:  { name: 'ควงสว่าน', dur: 1.6 },
+  loop:  { name: 'ตีลังกา', dur: 2.6 },
+  cobra: { name: 'คอบร้า',  dur: 2.4 },
+};
 const wrapPI = (d) => ((((d + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
 
 /**
@@ -170,8 +304,51 @@ export class FlightController {
     this.from = null; this.blend = 1;
     this.introT = 0; this.introDur = 2.2; this.inIntro = false;
     this.power = 0.5;
+    this.trick = null;        // ท่าพิเศษที่กำลังเล่น { type, t, dur }
+    this.events = [];         // เหตุการณ์ให้หน้าเว็บนำไปเล่นเสียง/พลุ: 'boom', 'flares', 'trick:<type>', 'trickEnd'
+    this.view = this.state;   // ท่าที่แสดงจริง (ท่าหลัก + ท่าพิเศษ)
   }
   get root() { return this.bankG; }
+
+  /** เล่นท่าพิเศษ: 'roll' ควงสว่าน, 'loop' ตีลังกา, 'cobra' คอบร้า — คืน false ถ้ายังเล่นท่าเดิมอยู่ */
+  playTrick(type) {
+    if (this.trick || !TRICKS[type]) return false;
+    this.trick = { type, t: 0, dur: TRICKS[type].dur, fired: {} };
+    this.events.push('trick:' + type);
+    return true;
+  }
+  get busy() { return !!this.trick || this.inIntro; }
+
+  // คืนค่าที่ต้องบวกเพิ่มจากท่าหลัก ตามท่าพิเศษที่กำลังเล่น
+  _trickOffset(base) {
+    const tr = this.trick; if (!tr) return null;
+    const u = Math.min(1, tr.t / tr.dur);
+    const once = (key, at) => { if (u >= at && !tr.fired[key]) { tr.fired[key] = true; this.events.push(key.split('@')[0]); } };
+    const fwd = new THREE.Vector3(-Math.sin(base.yaw), Math.cos(base.yaw), 0);
+    const o = { pos: new THREE.Vector3(), pitch: 0, bank: 0 };
+    if (tr.type === 'roll') {
+      // ควงสว่าน: หมุนรอบลำตัว 1 รอบ + ยกตัวขึ้นเล็กน้อย
+      o.bank = -Math.PI * 2 * smoother(u);
+      o.pos.z = 0.05 * Math.sin(Math.PI * u);
+      o.pos.addScaledVector(fwd, 0.06 * Math.sin(Math.PI * u));
+      once('flares@a', 0.15);
+    } else if (tr.type === 'loop') {
+      // ตีลังกา: วงกลมแนวตั้งรัศมี R หัวเครื่องหมุนตามวง
+      const th = Math.PI * 2 * smoother(u), R = 0.17;
+      o.pos.addScaledVector(fwd, R * Math.sin(th)); o.pos.z = R * (1 - Math.cos(th));
+      o.pitch = th;
+      once('flares@top', 0.5);
+    } else if (tr.type === 'cobra') {
+      // คอบร้า: เชิดหัวเกือบตั้งฉาก (~100°) ค้างไว้ แล้วกดหัวกลับ
+      const up = smoother(Math.min(1, u / 0.3)), down = smoother(Math.max(0, (u - 0.6) / 0.4));
+      const k = up * (1 - down);
+      o.pitch = 1.75 * k;
+      o.pos.z = 0.04 * k; o.pos.addScaledVector(fwd, -0.04 * k);
+      o.bank = -base.bank * k;           // ปีกตั้งระดับตอนเชิดหัว
+      once('flares@a', 0.35);
+    }
+    return o;
+  }
 
   setMode(mode) {
     if (mode === this.mode) return;
@@ -184,7 +361,7 @@ export class FlightController {
     this.from = { ...s, pos: s.pos.clone() }; this.blend = 0;
     this.yawOffset = wrapPI(s.yaw - this._mode(this.modeT).yaw);
   }
-  playIntro() { this.inIntro = true; this.introT = 0; }
+  playIntro() { this.inIntro = true; this.introT = 0; this._boomed = false; }
 
   // เส้นทางบินเข้า: เริ่มนอกการ์ดด้านล่างซ้าย สูง ๆ แล้วโค้งเข้ามาหยุดกลางการ์ด
   _intro(u) {
@@ -251,13 +428,25 @@ export class FlightController {
       }
     }
     this.state = s;
-    this.pivot.position.copy(s.pos);
-    this.pivot.rotation.z = s.yaw;
-    this.pitchG.rotation.x = s.pitch;
-    this.bankG.rotation.y = s.bank;
-    this.pivot.scale.setScalar(s.size);
-    // แรงไอพ่น: แรงสุดตอนบินเข้า, กลาง ๆ ตอนบิน, เบาตอนโชว์
-    const target = this.inIntro ? 1.0 : this.mode === 'show' ? 0.5 : 0.85;
+    // ท่าพิเศษซ้อนบนท่าหลัก (ไม่เปลี่ยน this.state เพื่อให้การเปลี่ยนท่ายังนุ่มเหมือนเดิม)
+    let v = s;
+    if (this.trick) {
+      this.trick.t += dt;
+      const o = this._trickOffset(s);
+      v = { ...s, pos: s.pos.clone().add(o.pos), pitch: s.pitch + o.pitch, bank: s.bank + o.bank };
+      if (this.trick.t >= this.trick.dur) { this.trick = null; this.events.push('trickEnd'); }
+    }
+    // เสียงบูมตอนบินเข้าเร็ว ๆ
+    if (this.inIntro && !this._boomed && this.introT > this.introDur * 0.3) { this._boomed = true; this.events.push('boom'); }
+    if (!this.inIntro) this._boomed = false;
+    this.view = v;
+    this.pivot.position.copy(v.pos);
+    this.pivot.rotation.z = v.yaw;
+    this.pitchG.rotation.x = v.pitch;
+    this.bankG.rotation.y = v.bank;
+    this.pivot.scale.setScalar(v.size);
+    // แรงไอพ่น: แรงสุดตอนบินเข้า/ท่าพิเศษ, กลาง ๆ ตอนบิน, เบาตอนโชว์
+    const target = (this.inIntro || this.trick) ? 1.0 : this.mode === 'show' ? 0.5 : 0.85;
     this.power += (target - this.power) * Math.min(1, dt * 3);
   }
 }

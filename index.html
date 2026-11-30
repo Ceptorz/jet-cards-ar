@@ -77,7 +77,21 @@
     #controls button.on { background: linear-gradient(135deg, #ff6a00dd, #ee0979dd); border-color: transparent; }
     #controls .ico { font-size: 16px; line-height: 1; }
     #controls .lbl { font-size: 10px; line-height: 1.1; white-space: nowrap; }
-    #controls .gap { height: 4px; }
+    #controls button.special { border-color: #ffd36a99; }
+    #controls button.special.flash { animation: pop .5s ease; }
+    @keyframes pop { 50% { transform: scale(1.12); background: #ffb000cc; } }
+    #toggles { position: absolute; top: 8px; right: 8px; display: none; flex-direction: row; gap: 4px; }
+    #toggles button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+      width: 46px; height: 40px; padding: 0; border-radius: 10px; border: 1px solid #ffffff33; color: #fff;
+      background: #0b1220b3; backdrop-filter: blur(6px); font: inherit; cursor: pointer; }
+    #toggles button.on { background: #ffffff26; border-color: #ffffff66; }
+    #toggles button:not(.on):not(#flip) { opacity: .55; }
+    #toggles .ico { font-size: 14px; line-height: 1.1; }
+    #toggles .lbl { font-size: 9px; line-height: 1.1; white-space: nowrap; }
+    /* แตะเครื่องบินได้: วงแสงตรงจุดที่แตะ */
+    .tapfx { position: fixed; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; z-index: 30;
+      border: 2px solid #ffd36a; pointer-events: none; animation: tapfx .5s ease-out forwards; }
+    @keyframes tapfx { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
     /* จอที่ด้านสั้นยาวพอ (วัดจาก HUD ไม่ใช่จอจริง เพราะ HUD อาจถูกหมุน) -> ปุ่มใหญ่ขึ้น */
     #hud.roomy #controls button { width: 66px; height: 52px; } #hud.roomy #controls .ico { font-size: 19px; } #hud.roomy #controls .lbl { font-size: 11px; }
   </style>
@@ -108,14 +122,19 @@
 
     <div id="status"></div>
 
+    <!-- ท่าบิน: แถบขวา -->
     <div id="controls">
       <button data-mode="show" class="on"><span class="ico">✈️</span><span class="lbl">โชว์</span></button>
       <button data-mode="orbit"><span class="ico">🔄</span><span class="lbl">บินวน</span></button>
       <button data-mode="figure8"><span class="ico">〰️</span><span class="lbl">บินไปมา</span></button>
+      <button data-trick class="special"><span class="ico">⭐</span><span class="lbl">ท่าพิเศษ</span></button>
       <button data-replay><span class="ico">🛬</span><span class="lbl">บินเข้า</span></button>
-      <div class="gap"></div>
+    </div>
+    <!-- สวิตช์เอฟเฟกต์: แถวมุมขวาบน -->
+    <div id="toggles">
       <button data-fx="burner" class="on"><span class="ico">🔥</span><span class="lbl">ไอพ่น</span></button>
       <button data-fx="clouds" class="on"><span class="ico">☁️</span><span class="lbl">เมฆ</span></button>
+      <button data-fx="sound" class="on"><span class="ico">🔊</span><span class="lbl">เสียง</span></button>
       <button id="flip" title="กลับด้านปุ่ม/ข้อความ"><span class="ico">↻</span><span class="lbl">กลับจอ</span></button>
     </div>
 
@@ -181,12 +200,19 @@
     import { MindARThree } from 'mindar-image-three';
     import { JETS, CARD_ASPECT } from './jets.js';
     import { makePlaceholderJet, fitToCard } from './jet-models.js';
-    import { makeAfterburner, makeClouds, FlightController } from './effects.js';
+    import { makeAfterburner, makeClouds, addLightning, FlightController } from './effects.js';
+    import { createJetFx } from './fx-runtime.js';
+    import { SoundFX } from './audio.js';
 
     const $ = (s) => document.querySelector(s);
     const statusEl = $('#status');
     const infoEl = $('#info');
-    const settings = { mode: 'show', burner: true, clouds: true };
+    const settings = { mode: 'show', burner: true, clouds: true, sound: true };
+    const sound = new SoundFX();
+    let statusTimer = 0;
+    function flashStatus(text, ms = 1500) {
+      setStatus(text); clearTimeout(statusTimer); statusTimer = setTimeout(() => setStatus(''), ms);
+    }
 
     function setStatus(text) {
       statusEl.textContent = text;
@@ -196,6 +222,7 @@
     async function start() {
       const btn = $('#startBtn');
       btn.disabled = true; btn.textContent = 'กำลังเปิดกล้อง...';
+      sound.unlock();                       // มือถือเปิดเสียงได้เฉพาะหลังผู้ใช้แตะ
 
       const mindarThree = new MindARThree({
         container: $('#ar'),
@@ -207,7 +234,8 @@
       const { renderer, scene, camera } = mindarThree;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-      scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 1.6);
+      scene.add(hemi);
       const sun = new THREE.DirectionalLight(0xffffff, 2.2);
       sun.position.set(0.5, 1, 1.5); scene.add(sun);
 
@@ -226,13 +254,14 @@
         shadow.position.z = 0.002;
         anchor.group.add(shadow);
 
-        const clouds = makeClouds(12, CARD_ASPECT);
+        const clouds = addLightning(makeClouds(12, CARD_ASPECT));
         anchor.group.add(clouds);
 
         const flight = new FlightController(jet.lift ?? 0.25);
         anchor.group.add(flight.pivot);
 
-        const slot = { jet, flight, shadow, clouds, mixer: null, found: false, lostAt: -1e9,
+        const fx = createJetFx(anchor.group, flight, jet, sound);   // เส้นไอน้ำ + พลุลวง + เสียงตามท่าบิน
+        const slot = { jet, flight, fx, shadow, clouds, mixer: null, found: false, lostAt: -1e9,
                        content: null, burner: null, cloudFade: 0 };
         const setContent = (obj, isReal) => {
           if (slot.content) flight.root.remove(slot.content);
@@ -271,16 +300,54 @@
           slot.found = true; showInfo(jet); slot.load();
           flight.setMode(settings.mode);
           // หายไปนานกว่า 2 วินาที (หรือเพิ่งเจอครั้งแรก) -> บินเข้ามาใหม่
-          if (clock.elapsedTime - slot.lostAt > 2) flight.playIntro();
+          if (clock.elapsedTime - slot.lostAt > 2) { fx.reset(); flight.playIntro(); }
         };
         anchor.onTargetLost = () => { slot.found = false; slot.lostAt = clock.elapsedTime; hideInfo(); };
         slots.push(slot);
       });
 
+      // ---------- ท่าพิเศษ (ปุ่ม ⭐ หรือแตะที่ตัวเครื่องบิน) ----------
+      const doTrick = () => {
+        const s = slots.find((x) => x.found); if (!s) return false;
+        const name = s.fx.trick();
+        if (name) { flashStatus(`⭐ ${s.jet.name}: ${name}!`); const b = $('[data-trick]'); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
+        return !!name;
+      };
+      // แตะจอ: ถ้าแตะใกล้เครื่องบิน (บนจอ) -> ท่าพิเศษ
+      const ndc = new THREE.Vector3(), ray = new THREE.Raycaster();
+      document.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('#hud button, #info, #start, a')) return;
+        sound.unlock();
+        const s = slots.find((x) => x.found); if (!s || !s.content) return;
+        const rect = renderer.domElement.getBoundingClientRect();
+        const px = ((e.clientX - rect.left) / rect.width) * 2 - 1, py = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        ray.setFromCamera({ x: px, y: py }, camera);
+        let hit = ray.intersectObject(s.content, true).length > 0;
+        if (!hit) {   // ใจดีหน่อย: แตะห่างจากตัวเครื่องบินไม่เกิน ~12% ของจอก็นับ
+          s.flight.pivot.getWorldPosition(ndc).project(camera);
+          const dx = (ndc.x - px) * rect.width / 2, dy = (ndc.y - py) * rect.height / 2;
+          hit = Math.hypot(dx, dy) < 0.12 * Math.max(rect.width, rect.height);
+        }
+        if (hit && doTrick()) {
+          const r = document.createElement('div'); r.className = 'tapfx';
+          r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px';
+          document.body.appendChild(r); setTimeout(() => r.remove(), 600);
+        }
+      });
+
       // ---------- ปุ่มควบคุม ----------
-      const controls = $('#controls');
+      const controls = $('#controls'), toggles = $('#toggles');
+      toggles.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-fx]'); if (!b) return;
+        sound.unlock();
+        settings[b.dataset.fx] = !settings[b.dataset.fx];
+        b.classList.toggle('on', settings[b.dataset.fx]);
+        if (b.dataset.fx === 'sound') { sound.setMuted(!settings.sound); b.querySelector('.ico').textContent = settings.sound ? '🔊' : '🔇'; }
+      });
       controls.addEventListener('click', (e) => {
         const b = e.target.closest('button'); if (!b) return;
+        sound.unlock();
+        if ('trick' in b.dataset) { if (!doTrick() && !slots.some((x) => x.found)) flashStatus('ส่องการ์ดให้เจอก่อนนะ'); return; }
         if (b.dataset.mode) {
           settings.mode = b.dataset.mode;
           controls.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
@@ -289,7 +356,7 @@
           settings[b.dataset.fx] = !settings[b.dataset.fx];
           b.classList.toggle('on', settings[b.dataset.fx]);
         } else if ('replay' in b.dataset) {
-          slots.forEach((s) => s.found && s.flight.playIntro());
+          slots.forEach((s) => { if (s.found) { s.fx.reset(); s.flight.playIntro(); } });
         }
       });
 
@@ -303,15 +370,19 @@
       }
       $('#start').remove();
       controls.style.display = 'flex';
+      toggles.style.display = 'flex';
       setStatus('');
 
       renderer.setAnimationLoop(() => {
         const dt = Math.min(clock.getDelta(), 0.05);
         const t = clock.elapsedTime;
+        let anyFound = false, power = 0, flashLevel = 0;
         for (const s of slots) {
           if (!s.found) continue;
+          anyFound = true;
           s.flight.update(dt);
-          const st = s.flight.state;
+          power = s.flight.power;
+          const st = s.flight.view;          // ท่าที่แสดงจริง (รวมท่าพิเศษ)
           // เงาตามเครื่องบิน: ยิ่งสูงยิ่งจาง/ใหญ่
           s.shadow.position.x = st.pos.x; s.shadow.position.y = st.pos.y;
           s.shadow.rotation.z = st.yaw;
@@ -328,9 +399,16 @@
           s.cloudFade += ((settings.clouds ? 1 : 0) - s.cloudFade) * Math.min(1, dt * 3);
           s.clouds.visible = s.cloudFade > 0.01;
           if (s.clouds.visible) s.clouds.userData.update(dt, 0.6 + s.flight.power * 1.6, s.cloudFade);
+          // ฟ้าแลบในเมฆ + เสียงฟ้าร้องตามหลัง
+          flashLevel = Math.max(flashLevel, s.clouds.userData.updateLightning(dt, settings.clouds && s.cloudFade > 0.5,
+            () => { if (settings.sound) sound.thunder(0.4 + Math.random() * 0.9); }));
+          // เส้นไอน้ำ + พลุลวง + เสียงตามท่าบิน
+          s.fx.update(dt, settings);
           if (s.mixer) s.mixer.update(dt);
           s.flight.root.traverse((o) => { if (o.userData.flame) o.scale.y = 0.85 + Math.random() * 0.3; });
         }
+        hemi.intensity = 1.6 + flashLevel * 2.2;          // ฟ้าแลบส่องเครื่องบินให้สว่างวาบ
+        sound.setEngine(settings.burner ? power : power * 0.4, anyFound && settings.sound);
         renderer.render(scene, camera);
       });
     }

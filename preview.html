@@ -30,9 +30,11 @@
     <button data-mode="show" class="on">✈️ โชว์</button>
     <button data-mode="orbit">🔄 บินวน</button>
     <button data-mode="figure8">〰️ บินไปมา</button>
+    <button data-trick>⭐ ท่าพิเศษ</button>
     <button data-replay>🛬 บินเข้าใหม่</button>
     <button data-fx="burner" class="on">🔥 ไอพ่น</button>
     <button data-fx="clouds" class="on">☁️ เมฆ</button>
+    <button data-fx="sound" class="on">🔊 เสียง</button>
   </div>
   <div id="msg"></div>
   <script type="module">
@@ -41,7 +43,10 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { JETS, CARD_ASPECT } from './jets.js';
     import { makePlaceholderJet, fitToCard } from './jet-models.js';
-    import { makeAfterburner, makeClouds, FlightController } from './effects.js';
+    import { makeAfterburner, makeClouds, addLightning, FlightController } from './effects.js';
+    import { createJetFx } from './fx-runtime.js';
+    import { SoundFX } from './audio.js';
+    const sound = new SoundFX();
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(devicePixelRatio);
@@ -53,16 +58,16 @@
     camera.up.set(0, 0, 1);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(0, 0, 0.15);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 1.6); scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(0.5, 1, 1.5); scene.add(sun);
 
     // การ์ด = ระนาบ XY กว้าง 1 แบบเดียวกับ anchor ของ MindAR
     const tex = new THREE.TextureLoader();
     const card = new THREE.Mesh(new THREE.PlaneGeometry(1, CARD_ASPECT), new THREE.MeshBasicMaterial());
     scene.add(card);
-    const clouds = makeClouds(12, CARD_ASPECT); scene.add(clouds);
-    let flight = null, burner = null;
-    const settings = { mode: 'show', burner: true, clouds: true };
+    const clouds = addLightning(makeClouds(12, CARD_ASPECT)); scene.add(clouds);
+    let flight = null, burner = null, fx = null, model = null;
+    const settings = { mode: 'show', burner: true, clouds: true, sound: true };
     const loader = new GLTFLoader();
     const msg = document.getElementById('msg');
 
@@ -71,7 +76,9 @@
       card.material.map = tex.load(`./targets/${jet.id}.jpg`, (t) => (t.colorSpace = THREE.SRGBColorSpace));
       card.material.needsUpdate = true;
       if (flight) scene.remove(flight.pivot);
-      flight = new FlightController(jet.lift ?? 0.25); burner = null;
+      if (fx) { scene.remove(fx.puffs, fx.flares); }
+      flight = new FlightController(jet.lift ?? 0.25); burner = null; model = null;
+      fx = createJetFx(scene, flight, jet, sound);
       flight.setMode(settings.mode); flight.playIntro();
       scene.add(flight.pivot);
       const f = flight;
@@ -79,7 +86,7 @@
       msg.textContent = `${jet.name}: กำลังโหลด models/${jet.id}.glb ...`;
       loader.load(`./models/${jet.id}.glb`, (gltf) => {
         if (f !== flight) return;           // ผู้ใช้กดเปลี่ยนลำไปแล้ว
-        f.root.clear(); f.root.add(fitToCard(gltf.scene, jet));
+        f.root.clear(); model = fitToCard(gltf.scene, jet); f.root.add(model);
         if (jet.nozzles) { burner = makeAfterburner(jet.nozzles, (jet.scale ?? 0.85) / 0.85); f.root.add(burner); }
         msg.textContent = `${jet.name}: ใช้ models/${jet.id}.glb — ลากเมาส์เพื่อหมุนมุมมอง, ล้อเมาส์เพื่อซูม` +
           (jet.credit ? ` · โมเดลโดย ${jet.credit.author} (${jet.credit.license})` : '');
@@ -103,7 +110,18 @@
         ctl.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
       } else if (b.dataset.fx) {
         settings[b.dataset.fx] = !settings[b.dataset.fx]; b.classList.toggle('on', settings[b.dataset.fx]);
-      } else if ('replay' in b.dataset) flight?.playIntro();
+      } else if ('replay' in b.dataset) { fx?.reset(); flight?.playIntro(); }
+      else if ('trick' in b.dataset) { const n = fx?.trick(); if (n) msg.textContent = '⭐ ' + n + '!'; }
+      sound.unlock();
+      if (b.dataset.fx === 'sound') sound.setMuted(!settings.sound);
+    });
+    // คลิกที่ตัวเครื่องบิน -> ท่าพิเศษ (ลากเมาส์เพื่อหมุนมุมมองไม่นับ)
+    const ray = new THREE.Raycaster(); let down = null;
+    renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; sound.unlock(); });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6 || !model) return;
+      ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: -e.clientY / innerHeight * 2 + 1 }, camera);
+      if (ray.intersectObject(model, true).length) { const n = fx?.trick(); if (n) msg.textContent = '⭐ ' + n + '!'; }
     });
 
     addEventListener('resize', () => {
@@ -111,17 +129,30 @@
       renderer.setSize(innerWidth, innerHeight);
     });
     const clock = new THREE.Clock();
-    renderer.setAnimationLoop(() => {
-      const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+    let simT = 0;
+    function frame(dt) {
+      simT += dt; const t = simT;
       if (flight) {
         flight.update(dt);
         if (burner) { burner.visible = settings.burner; if (settings.burner) burner.userData.update(t, flight.power); }
         flight.root.traverse((o) => { if (o.userData.flame) o.scale.y = 0.85 + Math.random() * 0.3; });
+        fx.update(dt, settings);
+        sound.setEngine(settings.burner ? flight.power : flight.power * 0.4, settings.sound);
       }
+      hemi.intensity = 1.6 + 2.2 * clouds.userData.updateLightning(dt, settings.clouds,
+        () => { if (settings.sound) sound.thunder(0.4 + Math.random() * 0.9); });
       clouds.visible = settings.clouds;
       if (settings.clouds) clouds.userData.update(dt, 0.6 + (flight?.power ?? 0.5) * 1.6, 1);
       controls.update(); renderer.render(scene, camera);
-    });
+    }
+    renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 0.05)));
+    // ทางลัดสำหรับทดสอบ (ใช้ตอนตรวจงาน): __pv.advance(วินาที) เดินแอนิเมชันทีละเฟรมเองได้แม้แท็บถูกซ่อน
+    window.__pv = {
+      get flight() { return flight; }, get fx() { return fx; }, settings, camera,
+      advance(sec, step = 1 / 60) { for (let i = 0; i < Math.round(sec / step); i++) frame(step); },
+      trick() { return fx?.trick(); },
+      select(i) { document.querySelectorAll('#jets button')[i]?.click(); },
+    };
   </script>
 </body>
 </html>
