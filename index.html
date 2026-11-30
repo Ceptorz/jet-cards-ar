@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Jet Cards AR</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+      "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+    }
+  }
+  </script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000;
+      font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif; }
+    #ar { position: fixed; inset: 0; }
+
+    /* หน้าเริ่ม */
+    #start { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center;
+      color: #fff; background: radial-gradient(circle at 50% 30%, #1d2a44, #05070c 70%); }
+    #start h1 { margin: 0; font-size: 30px; letter-spacing: 2px; font-style: italic; }
+    #start p { margin: 0; opacity: .8; line-height: 1.6; max-width: 340px; }
+    #startBtn { font-size: 18px; padding: 14px 36px; border: 0; border-radius: 999px; cursor: pointer;
+      color: #fff; background: linear-gradient(90deg, #ff6a00, #ee0979); box-shadow: 0 6px 24px #ee097966; }
+    #startBtn:disabled { opacity: .6; }
+    #err { color: #ff8a8a; font-size: 14px; max-width: 360px; }
+
+    /* ป้ายสถานะ */
+    #status { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
+      padding: 8px 16px; border-radius: 999px; font-size: 14px; color: #fff;
+      background: #000a; backdrop-filter: blur(6px); display: none; white-space: nowrap; }
+
+    /* แผงข้อมูล */
+    #info { position: fixed; left: 12px; right: 12px; bottom: 14px; z-index: 10; color: #fff;
+      padding: 14px 16px; border-radius: 16px; background: #0b1220cc; backdrop-filter: blur(8px);
+      border: 1px solid #ffffff22; transform: translateY(140%); transition: transform .35s ease; }
+    #info.show { transform: translateY(0); }
+    #info .name { font-size: 22px; font-weight: 800; font-style: italic; }
+    #info .role { font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; opacity: .7; margin-bottom: 10px; }
+    #info .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    #info .stat { background: #ffffff10; border-radius: 10px; padding: 8px; text-align: center; }
+    #info .stat b { display: block; font-size: 15px; }
+    #info .stat span { font-size: 11px; opacity: .7; }
+    #info .hint { margin-top: 8px; font-size: 12px; opacity: .6; text-align: center; }
+    #info .bar { height: 3px; border-radius: 3px; margin-bottom: 10px; }
+    /* ปุ่มท่าบิน/เอฟเฟกต์ */
+    #controls { position: fixed; top: 60px; right: 10px; z-index: 11; display: none; flex-direction: column; gap: 8px; }
+    #controls button { min-width: 92px; padding: 9px 12px; border-radius: 12px; border: 1px solid #ffffff33;
+      color: #fff; background: #0b1220b3; backdrop-filter: blur(6px); font-size: 14px; text-align: left; cursor: pointer; }
+    #controls button.on { background: linear-gradient(90deg, #ff6a00cc, #ee0979cc); border-color: transparent; }
+    #controls hr { width: 100%; border: 0; border-top: 1px solid #ffffff22; margin: 2px 0; }
+  </style>
+</head>
+<body>
+  <div id="ar"></div>
+
+  <div id="start">
+    <h1>JET CARDS AR</h1>
+    <p>ส่องกล้องไปที่การ์ดเครื่องบินรบ<br>แล้วเครื่องบิน 3 มิติจะปรากฏขึ้นบนการ์ด</p>
+    <button id="startBtn">เริ่มสแกน</button>
+    <div id="err"></div>
+  </div>
+
+  <div id="status"></div>
+
+  <div id="controls">
+    <button data-mode="show" class="on">✈️ โชว์</button>
+    <button data-mode="orbit">🔄 บินวน</button>
+    <button data-mode="figure8">〰️ บินไปมา</button>
+    <button data-replay>🛬 บินเข้าใหม่</button>
+    <hr>
+    <button data-fx="burner" class="on">🔥 ไอพ่น</button>
+    <button data-fx="clouds" class="on">☁️ เมฆ</button>
+  </div>
+
+  <div id="info">
+    <div class="bar"></div>
+    <div class="name"></div>
+    <div class="role"></div>
+    <div class="stats">
+      <div class="stat"><b data-k="speed"></b><span>ความเร็วสูงสุด</span></div>
+      <div class="stat"><b data-k="range"></b><span>พิสัยบิน</span></div>
+      <div class="stat"><b data-k="ceiling"></b><span>เพดานบิน</span></div>
+    </div>
+    <div class="hint">เลือกท่าบินและเอฟเฟกต์ได้จากปุ่มด้านขวา</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { MindARThree } from 'mindar-image-three';
+    import { JETS, CARD_ASPECT } from './jets.js';
+    import { makePlaceholderJet, fitToCard } from './jet-models.js';
+    import { makeAfterburner, makeClouds, FlightController } from './effects.js';
+
+    const $ = (s) => document.querySelector(s);
+    const statusEl = $('#status');
+    const infoEl = $('#info');
+    const settings = { mode: 'show', burner: true, clouds: true };
+
+    function setStatus(text) {
+      statusEl.textContent = text;
+      statusEl.style.display = text ? 'block' : 'none';
+    }
+
+    async function start() {
+      const btn = $('#startBtn');
+      btn.disabled = true; btn.textContent = 'กำลังเปิดกล้อง...';
+
+      const mindarThree = new MindARThree({
+        container: $('#ar'),
+        imageTargetSrc: './targets.mind',
+        maxTrack: 1,
+        uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes',
+        filterMinCF: 0.0001, filterBeta: 0.001,   // ลดอาการสั่นของโมเดล
+      });
+      const { renderer, scene, camera } = mindarThree;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+      const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+      sun.position.set(0.5, 1, 1.5); scene.add(sun);
+
+      const loader = new GLTFLoader();
+      const clock = new THREE.Clock();
+      const slots = [];
+
+      JETS.forEach((jet, i) => {
+        const anchor = mindarThree.addAnchor(i);
+
+        // เงาจาง ๆ บนการ์ด (ตามตำแหน่งเครื่องบิน)
+        const shadow = new THREE.Mesh(
+          new THREE.CircleGeometry(0.32, 32),
+          new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false })
+        );
+        shadow.position.z = 0.002;
+        anchor.group.add(shadow);
+
+        const clouds = makeClouds(12, CARD_ASPECT);
+        anchor.group.add(clouds);
+
+        const flight = new FlightController(jet.lift ?? 0.25);
+        anchor.group.add(flight.pivot);
+
+        const slot = { jet, flight, shadow, clouds, mixer: null, found: false, lostAt: -1e9,
+                       content: null, burner: null, cloudFade: 0 };
+        const setContent = (obj, isReal) => {
+          if (slot.content) flight.root.remove(slot.content);
+          if (slot.burner) { flight.root.remove(slot.burner); slot.burner = null; }
+          slot.content = obj; flight.root.add(obj);
+          if (isReal && jet.nozzles) {
+            slot.burner = makeAfterburner(jet.nozzles, (jet.scale ?? 0.85) / 0.85);
+            flight.root.add(slot.burner);
+          }
+        };
+        setContent(fitToCard(makePlaceholderJet(jet), jet), false);
+
+        // โหลดโมเดลเมื่อเจอการ์ดใบนั้นครั้งแรก (ไม่โหลดทั้ง 10 ไฟล์ตั้งแต่เปิดหน้า)
+        slot.load = () => {
+          if (slot.loadState) return;
+          slot.loadState = 'loading';
+          setStatus(`กำลังโหลด ${jet.name}...`);
+          loader.load(`./models/${jet.id}.glb`, (gltf) => {
+            setContent(fitToCard(gltf.scene, jet), true);
+            if (gltf.animations?.length) {
+              slot.mixer = new THREE.AnimationMixer(gltf.scene);
+              gltf.animations.forEach((clip) => slot.mixer.clipAction(clip).play());
+            }
+            slot.loadState = 'done';
+            setStatus('');
+          }, (e) => {
+            if (e.total) setStatus(`กำลังโหลด ${jet.name}... ${Math.round(e.loaded / e.total * 100)}%`);
+          }, () => {
+            slot.loadState = 'missing';
+            setStatus('');
+            console.info(`[model] ไม่พบ models/${jet.id}.glb — ใช้เครื่องบินตัวแทน`);
+          });
+        };
+
+        anchor.onTargetFound = () => {
+          slot.found = true; showInfo(jet); slot.load();
+          flight.setMode(settings.mode);
+          // หายไปนานกว่า 2 วินาที (หรือเพิ่งเจอครั้งแรก) -> บินเข้ามาใหม่
+          if (clock.elapsedTime - slot.lostAt > 2) flight.playIntro();
+        };
+        anchor.onTargetLost = () => { slot.found = false; slot.lostAt = clock.elapsedTime; hideInfo(); };
+        slots.push(slot);
+      });
+
+      // ---------- ปุ่มควบคุม ----------
+      const controls = $('#controls');
+      controls.addEventListener('click', (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.mode) {
+          settings.mode = b.dataset.mode;
+          controls.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
+          slots.forEach((s) => s.flight.setMode(settings.mode));
+        } else if (b.dataset.fx) {
+          settings[b.dataset.fx] = !settings[b.dataset.fx];
+          b.classList.toggle('on', settings[b.dataset.fx]);
+        } else if ('replay' in b.dataset) {
+          slots.forEach((s) => s.found && s.flight.playIntro());
+        }
+      });
+
+      try {
+        await mindarThree.start();
+      } catch (err) {
+        btn.disabled = false; btn.textContent = 'ลองอีกครั้ง';
+        $('#err').textContent = 'เปิดกล้องไม่ได้: ' + (err?.message || err) +
+          ' — ต้องเปิดผ่าน https:// และอนุญาตให้ใช้กล้อง';
+        return;
+      }
+      $('#start').remove();
+      controls.style.display = 'flex';
+      setStatus('');
+
+      renderer.setAnimationLoop(() => {
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const t = clock.elapsedTime;
+        for (const s of slots) {
+          if (!s.found) continue;
+          s.flight.update(dt);
+          const st = s.flight.state;
+          // เงาตามเครื่องบิน: ยิ่งสูงยิ่งจาง/ใหญ่
+          s.shadow.position.x = st.pos.x; s.shadow.position.y = st.pos.y;
+          s.shadow.rotation.z = st.yaw;
+          const h = Math.max(0.05, st.pos.z);
+          s.shadow.scale.set(0.45 * st.size * (0.8 + h), 1.1 * st.size * (0.8 + h), 1);
+          s.shadow.material.opacity = THREE.MathUtils.clamp(0.4 - h * 0.35, 0, 0.35) *
+            (Math.abs(st.pos.x) < 0.6 && Math.abs(st.pos.y) < 0.4 ? 1 : 0);
+          // ไอพ่น
+          if (s.burner) {
+            s.burner.visible = settings.burner;
+            if (settings.burner) s.burner.userData.update(t, s.flight.power);
+          }
+          // เมฆ (ไหลเร็วขึ้นตอนบิน)
+          s.cloudFade += ((settings.clouds ? 1 : 0) - s.cloudFade) * Math.min(1, dt * 3);
+          s.clouds.visible = s.cloudFade > 0.01;
+          if (s.clouds.visible) s.clouds.userData.update(dt, 0.6 + s.flight.power * 1.6, s.cloudFade);
+          if (s.mixer) s.mixer.update(dt);
+          s.flight.root.traverse((o) => { if (o.userData.flame) o.scale.y = 0.85 + Math.random() * 0.3; });
+        }
+        renderer.render(scene, camera);
+      });
+    }
+
+    function showInfo(jet) {
+      infoEl.querySelector('.name').textContent = jet.name;
+      infoEl.querySelector('.role').textContent = jet.role;
+      infoEl.querySelector('.bar').style.background =
+        `linear-gradient(90deg, #${jet.color.toString(16).padStart(6, '0')}, transparent)`;
+      for (const k of ['speed', 'range', 'ceiling'])
+        infoEl.querySelector(`[data-k="${k}"]`).textContent = jet[k];
+      infoEl.classList.add('show');
+    }
+    function hideInfo() { infoEl.classList.remove('show'); }
+
+    $('#startBtn').addEventListener('click', start);
+  </script>
+</body>
+</html>

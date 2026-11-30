@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jet Cards AR — ตรวจโมเดลบนคอม</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <style>
+    body { margin: 0; overflow: hidden; background: #10151f; color: #fff;
+      font-family: system-ui, "Noto Sans Thai", sans-serif; }
+    .bar { position: fixed; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px;
+      padding: 8px 10px; background: #000a; }
+    #jets { top: 0; } #ctl { top: 46px; background: #0008; }
+    .bar button { border: 1px solid #ffffff33; background: #ffffff12; color: #fff; padding: 6px 10px;
+      border-radius: 8px; cursor: pointer; }
+    .bar button.on { background: #ff6a00; border-color: #ff6a00; }
+    #msg { position: fixed; bottom: 10px; left: 10px; right: 10px; font-size: 14px; opacity: .85; }
+  </style>
+</head>
+<body>
+  <div class="bar" id="jets"></div>
+  <div class="bar" id="ctl">
+    <button data-mode="show" class="on">✈️ โชว์</button>
+    <button data-mode="orbit">🔄 บินวน</button>
+    <button data-mode="figure8">〰️ บินไปมา</button>
+    <button data-replay>🛬 บินเข้าใหม่</button>
+    <button data-fx="burner" class="on">🔥 ไอพ่น</button>
+    <button data-fx="clouds" class="on">☁️ เมฆ</button>
+  </div>
+  <div id="msg"></div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { JETS, CARD_ASPECT } from './jets.js';
+    import { makePlaceholderJet, fitToCard } from './jet-models.js';
+    import { makeAfterburner, makeClouds, FlightController } from './effects.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(devicePixelRatio);
+    renderer.setSize(innerWidth, innerHeight);
+    document.body.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.01, 50);
+    camera.position.set(0, -1.3, 1.2);   // มองการ์ดเฉียง ๆ เหมือนถือมือถือส่อง
+    camera.up.set(0, 0, 1);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0, 0.15);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(0.5, 1, 1.5); scene.add(sun);
+
+    // การ์ด = ระนาบ XY กว้าง 1 แบบเดียวกับ anchor ของ MindAR
+    const tex = new THREE.TextureLoader();
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(1, CARD_ASPECT), new THREE.MeshBasicMaterial());
+    scene.add(card);
+    const clouds = makeClouds(12, CARD_ASPECT); scene.add(clouds);
+    let flight = null, burner = null;
+    const settings = { mode: 'show', burner: true, clouds: true };
+    const loader = new GLTFLoader();
+    const msg = document.getElementById('msg');
+
+    function show(jet, btn) {
+      document.querySelectorAll('#jets button').forEach((b) => b.classList.toggle('on', b === btn));
+      card.material.map = tex.load(`./targets/${jet.id}.jpg`, (t) => (t.colorSpace = THREE.SRGBColorSpace));
+      card.material.needsUpdate = true;
+      if (flight) scene.remove(flight.pivot);
+      flight = new FlightController(jet.lift ?? 0.25); burner = null;
+      flight.setMode(settings.mode); flight.playIntro();
+      scene.add(flight.pivot);
+      const f = flight;
+      f.root.add(fitToCard(makePlaceholderJet(jet), jet));
+      msg.textContent = `${jet.name}: กำลังโหลด models/${jet.id}.glb ...`;
+      loader.load(`./models/${jet.id}.glb`, (gltf) => {
+        if (f !== flight) return;           // ผู้ใช้กดเปลี่ยนลำไปแล้ว
+        f.root.clear(); f.root.add(fitToCard(gltf.scene, jet));
+        if (jet.nozzles) { burner = makeAfterburner(jet.nozzles, (jet.scale ?? 0.85) / 0.85); f.root.add(burner); }
+        msg.textContent = `${jet.name}: ใช้ models/${jet.id}.glb — ลากเมาส์เพื่อหมุนมุมมอง, ล้อเมาส์เพื่อซูม`;
+      }, undefined, () => {
+        msg.textContent = `${jet.name}: ยังไม่มี models/${jet.id}.glb — แสดงเครื่องบินตัวแทน`;
+      });
+    }
+
+    const bar = document.getElementById('jets');
+    JETS.forEach((jet, i) => {
+      const b = document.createElement('button');
+      b.textContent = jet.name; b.onclick = () => show(jet, b);
+      bar.appendChild(b); if (i === 0) show(jet, b);
+    });
+
+    const ctl = document.getElementById('ctl');
+    ctl.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.mode) {
+        settings.mode = b.dataset.mode; flight?.setMode(settings.mode);
+        ctl.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
+      } else if (b.dataset.fx) {
+        settings[b.dataset.fx] = !settings[b.dataset.fx]; b.classList.toggle('on', settings[b.dataset.fx]);
+      } else if ('replay' in b.dataset) flight?.playIntro();
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+      if (flight) {
+        flight.update(dt);
+        if (burner) { burner.visible = settings.burner; if (settings.burner) burner.userData.update(t, flight.power); }
+        flight.root.traverse((o) => { if (o.userData.flame) o.scale.y = 0.85 + Math.random() * 0.3; });
+      }
+      clouds.visible = settings.clouds;
+      if (settings.clouds) clouds.userData.update(dt, 0.6 + (flight?.power ?? 0.5) * 1.6, 1);
+      controls.update(); renderer.render(scene, camera);
+    });
+  </script>
+</body>
+</html>
