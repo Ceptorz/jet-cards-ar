@@ -69,7 +69,7 @@
     #info.mini .name::after { content: ' ▸'; }
 
     /* ปุ่ม: แถบแนวตั้งชิดขอบขวา — ปุ่มสี่เหลี่ยมเล็ก ไอคอนบน ชื่อล่าง (ใส่ได้ 7 ปุ่มบนจอเตี้ย 375px) */
-    #controls { position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    #controls { position: absolute; right: 8px; top: 54px;
       display: none; flex-direction: column; gap: 4px; }
     #controls button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
       width: 58px; height: 44px; padding: 0; border-radius: 11px; border: 1px solid #ffffff33; color: #fff;
@@ -128,6 +128,7 @@
       <button data-mode="orbit"><span class="ico">🔄</span><span class="lbl">บินวน</span></button>
       <button data-mode="figure8"><span class="ico">〰️</span><span class="lbl">บินไปมา</span></button>
       <button data-trick class="special"><span class="ico">⭐</span><span class="lbl">ท่าพิเศษ</span></button>
+      <button data-sonic class="special"><span class="ico">💥</span><span class="lbl">เหนือเสียง</span></button>
       <button data-replay><span class="ico">🛬</span><span class="lbl">บินเข้า</span></button>
     </div>
     <!-- สวิตช์เอฟเฟกต์: แถวมุมขวาบน -->
@@ -135,6 +136,7 @@
       <button data-fx="burner" class="on"><span class="ico">🔥</span><span class="lbl">ไอพ่น</span></button>
       <button data-fx="clouds" class="on"><span class="ico">☁️</span><span class="lbl">เมฆ</span></button>
       <button data-fx="sound" class="on"><span class="ico">🔊</span><span class="lbl">เสียง</span></button>
+      <button data-fx="dogfight" class="on" title="ส่องการ์ด 2 ใบพร้อมกันเพื่อดวล"><span class="ico">⚔️</span><span class="lbl">ดวล</span></button>
       <button id="flip" title="กลับด้านปุ่ม/ข้อความ"><span class="ico">↻</span><span class="lbl">กลับจอ</span></button>
     </div>
 
@@ -200,14 +202,14 @@
     import { MindARThree } from 'mindar-image-three';
     import { JETS, CARD_ASPECT } from './jets.js';
     import { makePlaceholderJet, fitToCard } from './jet-models.js';
-    import { makeAfterburner, makeClouds, addLightning, FlightController } from './effects.js';
+    import { makeAfterburner, makeClouds, addLightning, FlightController, Dogfight } from './effects.js';
     import { createJetFx } from './fx-runtime.js';
     import { SoundFX } from './audio.js';
 
     const $ = (s) => document.querySelector(s);
     const statusEl = $('#status');
     const infoEl = $('#info');
-    const settings = { mode: 'show', burner: true, clouds: true, sound: true };
+    const settings = { mode: 'show', burner: true, clouds: true, sound: true, dogfight: true };
     const sound = new SoundFX();
     let statusTimer = 0;
     function flashStatus(text, ms = 1500) {
@@ -227,7 +229,7 @@
       const mindarThree = new MindARThree({
         container: $('#ar'),
         imageTargetSrc: './targets.mind',
-        maxTrack: 1,
+        maxTrack: 2,                              // 2 = ดวลสองการ์ดได้
         uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes',
         filterMinCF: 0.0001, filterBeta: 0.001,   // ลดอาการสั่นของโมเดล
       });
@@ -261,7 +263,7 @@
         anchor.group.add(flight.pivot);
 
         const fx = createJetFx(anchor.group, flight, jet, sound);   // เส้นไอน้ำ + พลุลวง + เสียงตามท่าบิน
-        const slot = { jet, flight, fx, shadow, clouds, mixer: null, found: false, lostAt: -1e9,
+        const slot = { jet, anchor, flight, fx, shadow, clouds, mixer: null, found: false, lostAt: -1e9,
                        content: null, burner: null, cloudFade: 0 };
         const setContent = (obj, isReal) => {
           if (slot.content) flight.root.remove(slot.content);
@@ -348,6 +350,13 @@
         const b = e.target.closest('button'); if (!b) return;
         sound.unlock();
         if ('trick' in b.dataset) { if (!doTrick() && !slots.some((x) => x.found)) flashStatus('ส่องการ์ดให้เจอก่อนนะ'); return; }
+        if ('sonic' in b.dataset) {
+          const s = slots.find((x) => x.found);
+          if (!s) flashStatus('ส่องการ์ดให้เจอก่อนนะ');
+          else if (df.active) flashStatus('กำลังดวลอยู่ — ใช้ ⭐ หรือแตะเครื่องบินแทน');
+          else if (s.fx.sonic()) { flashStatus('💥 เจาะกำแพงเสียง!', 2000); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
+          return;
+        }
         if (b.dataset.mode) {
           settings.mode = b.dataset.mode;
           controls.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
@@ -359,6 +368,59 @@
           slots.forEach((s) => { if (s.found) { s.fx.reset(); s.flight.playIntro(); } });
         }
       });
+
+      // ---------- ดวลสองการ์ด ----------
+      // เครื่องบินทั้งสองลำย้ายเข้า "กรอบร่วม" (battle) ซึ่งใช้พิกัดของการ์ดใบแรก
+      const battle = new THREE.Group(); battle.matrixAutoUpdate = false; scene.add(battle);
+      const df = new Dogfight();
+      let dfPair = null, bothT = 0, lostT = 0;
+      const relM = new THREE.Matrix4(), invA = new THREE.Matrix4();
+      const relOf = (A, B) => relM.multiplyMatrices(invA.copy(A.anchor.group.matrixWorld).invert(), B.anchor.group.matrixWorld);
+      function syncBattle(A) { battle.matrix.copy(A.anchor.group.matrixWorld); battle.updateMatrixWorld(true); }
+      function startDogfight(A, B) {
+        syncBattle(A);
+        const r = relOf(A, B);
+        A.anchor.group.remove(A.flight.pivot); battle.add(A.flight.pivot);          // ใบแรก: พิกัดเดียวกัน ย้ายได้เลย
+        // ใบที่สอง: แปลงตำแหน่ง/ทิศหัวเครื่องเข้าพิกัดใบแรกก่อนย้าย เครื่องบินจะได้ไม่กระโดด
+        const relYaw = Math.atan2(r.elements[1], r.elements[0]);
+        const st = B.flight.state;
+        B.flight.state = { ...st, pos: st.pos.clone().applyMatrix4(r), yaw: st.yaw + relYaw };
+        B.flight.view = B.flight.state;
+        B.anchor.group.remove(B.flight.pivot); battle.add(B.flight.pivot);
+        for (const s of [A, B]) { s.flight.trick = null; s.flight.inIntro = false; s.shadow.material.opacity = 0; }
+        df.c1.setFromMatrixPosition(r); df.c1.z = 0;
+        df.start(A.flight, B.flight, A.jet.lift ?? 0.25);
+        dfPair = [A, B];
+        flashStatus(`⚔️ ดวล! ${A.jet.name} vs ${B.jet.name}`, 2800);
+      }
+      function stopDogfight() {
+        const [A, B] = dfPair; df.stop();
+        battle.remove(A.flight.pivot); A.anchor.group.add(A.flight.pivot);
+        battle.remove(B.flight.pivot); B.anchor.group.add(B.flight.pivot);
+        A.flight.setMode(settings.mode);
+        B.fx.reset(); B.flight.setMode(settings.mode); B.flight.playIntro();     // ลำที่สองบินกลับเข้าการ์ดตัวเอง
+        dfPair = null; bothT = lostT = 0;
+      }
+      function updateDogfight(dt) {
+        const found = slots.filter((x) => x.found);
+        if (!df.active) {
+          bothT = settings.dogfight && found.length >= 2 ? bothT + dt : 0;
+          if (bothT > 0.6) startDogfight(found[0], found[1]);              // เห็นครบ 2 ใบนานพอ -> เริ่มดวล
+          return;
+        }
+        const [A, B] = dfPair;
+        lostT = A.found && B.found && settings.dogfight ? 0 : lostT + dt;
+        if (lostT > 1.0) { stopDogfight(); return; }                       // หลุดเกิน 1 วิ -> เลิกดวล
+        if (A.found) syncBattle(A);
+        if (A.found && B.found) { df.c1.setFromMatrixPosition(relOf(A, B)); df.c1.z = 0; }
+        df.update(dt);
+        for (const e of df.events) {
+          if (e === 'lock') { if (settings.sound) sound.lockTone(); flashStatus(`🎯 ${B.jet.name} ล็อกเป้า ${A.jet.name}!`, 1400); }
+          else if (e === 'evade') flashStatus(`⚠️ ${A.jet.name} หลบ + ปล่อยพลุลวง!`, 1600);
+          else if (e === 'flyby') { if (settings.sound) sound.flyby(); }
+        }
+        df.events.length = 0;
+      }
 
       try {
         await mindarThree.start();
@@ -377,8 +439,10 @@
         const dt = Math.min(clock.getDelta(), 0.05);
         const t = clock.elapsedTime;
         let anyFound = false, power = 0, flashLevel = 0;
+        updateDogfight(dt);
         for (const s of slots) {
-          if (!s.found) continue;
+          const inFight = df.active && dfPair.includes(s);
+          if (!s.found && !inFight) continue;
           anyFound = true;
           s.flight.update(dt);
           power = s.flight.power;
@@ -388,7 +452,7 @@
           s.shadow.rotation.z = st.yaw;
           const h = Math.max(0.05, st.pos.z);
           s.shadow.scale.set(0.45 * st.size * (0.8 + h), 1.1 * st.size * (0.8 + h), 1);
-          s.shadow.material.opacity = THREE.MathUtils.clamp(0.4 - h * 0.35, 0, 0.35) *
+          s.shadow.material.opacity = inFight ? 0 : THREE.MathUtils.clamp(0.4 - h * 0.35, 0, 0.35) *
             (Math.abs(st.pos.x) < 0.6 && Math.abs(st.pos.y) < 0.4 ? 1 : 0);
           // ไอพ่น
           if (s.burner) {

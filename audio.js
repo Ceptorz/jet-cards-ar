@@ -103,6 +103,42 @@ export class SoundFX {
     }
   }
 
+  /** เครื่องบินเฉียดผ่าน (ดอปเพลอร์): เสียงหวีดสูงแล้วตกต่ำ + เสียงคำรามดังขึ้นแล้วจางไป */
+  flyby(dur = 1.6) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, ctx = this.ctx;
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.2;
+    f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(1800, t + dur * 0.45);
+    f.frequency.exponentialRampToValueAtTime(380, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.5, t + dur * 0.45); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(this.master); src.start(t, Math.random()); src.stop(t + dur + 0.05);
+    this._noiseShot(t + dur * 0.3, { f0: 700, f1: 120, attack: 0.25, decay: dur * 0.7, peak: 0.4 });
+  }
+
+  /** เสียงล็อกเป้า: บี๊บถี่ ๆ แล้วเป็นเสียงยาว */
+  lockTone() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, ctx = this.ctx;
+    const beep = (t0, len, freq) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'square'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.005);
+      g.gain.setValueAtTime(0.12, t0 + len - 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+      o.connect(g).connect(this.master); o.start(t0); o.stop(t0 + len + 0.02);
+    };
+    for (let i = 0; i < 4; i++) beep(t + i * 0.13, 0.06, 1250);
+    beep(t + 0.55, 0.45, 1250);
+  }
+
+  /** เจาะกำแพงเสียง: เสียงพุ่งแหลมสั้น ๆ ตามด้วยบูมคู่ */
+  sonic() {
+    if (!this.ctx) return;
+    this.flyby(0.9);
+    this.boom();
+  }
+
   /** เสียงลมพัดผ่านตอนทำท่าพิเศษ */
   whoosh(dur = 1.4) {
     if (!this.ctx) return;

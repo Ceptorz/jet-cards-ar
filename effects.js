@@ -285,7 +285,21 @@ export const TRICKS = {
   roll:  { name: 'ควงสว่าน', dur: 1.6 },
   loop:  { name: 'ตีลังกา', dur: 2.6 },
   cobra: { name: 'คอบร้า',  dur: 2.4 },
+  sonic: { name: 'เจาะกำแพงเสียง', dur: 2.9 },
 };
+// เส้นทางเจาะกำแพงเสียง (พิกัดการ์ด): อ้อมออกไปตั้งหลักด้านหลัง -> พุ่งผ่านกลางการ์ด -> วนกลับ
+// แต่ละช่วงมีเวลาของตัวเอง ช่วงที่ 2–3 คือช่วงพุ่ง (สั้นมาก = เร็วมาก)
+// จุด: ท่าหลัก -> โค้งออกซ้ายล่าง -> กลับลำ -> [จุดเริ่มพุ่ง] -> กลางการ์ด -> ทะลุขอบบน -> โค้งกว้างกลับมา -> ท่าหลัก
+const SONIC_SEG = [0.45, 0.4, 0.35, 0.32, 0.13, 0.13, 0.42, 0.38, 0.38, 0.42];
+const SONIC_DASH = 4;   // ช่วงที่เริ่มพุ่ง (ทะลุความเร็วเสียง)
+const SONIC_T = SONIC_SEG.reduce((a, b) => a + b, 0);
+function catmull(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return new THREE.Vector3(
+    0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+    0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+    0.5 * (2 * p1.z + (-p0.z + p2.z) * t + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3));
+}
 const wrapPI = (d) => ((((d + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
 
 /**
@@ -307,17 +321,59 @@ export class FlightController {
     this.trick = null;        // ท่าพิเศษที่กำลังเล่น { type, t, dur }
     this.events = [];         // เหตุการณ์ให้หน้าเว็บนำไปเล่นเสียง/พลุ: 'boom', 'flares', 'trick:<type>', 'trickEnd'
     this.view = this.state;   // ท่าที่แสดงจริง (ท่าหลัก + ท่าพิเศษ)
+    this.sonicCone = 0;       // ความเข้มกรวยไอน้ำ 0..1 (ช่วงพุ่งเร็วเหนือเสียง)
+    this.lastSonic = null;    // { pos, dir } จุดที่ทะลุความเร็วเสียง (ใช้วาดวงคลื่นกระแทก)
+    this.pathFn = null;       // เส้นทางจากภายนอก (โหมดดวล) : (t) => Vector3
   }
   get root() { return this.bankG; }
 
   /** เล่นท่าพิเศษ: 'roll' ควงสว่าน, 'loop' ตีลังกา, 'cobra' คอบร้า — คืน false ถ้ายังเล่นท่าเดิมอยู่ */
   playTrick(type) {
     if (this.trick || !TRICKS[type]) return false;
-    this.trick = { type, t: 0, dur: TRICKS[type].dur, fired: {} };
+    this.trick = { type, t: 0, dur: type === 'sonic' ? SONIC_T : TRICKS[type].dur, fired: {} };
     this.events.push('trick:' + type);
     return true;
   }
   get busy() { return !!this.trick || this.inIntro; }
+
+  // เจาะกำแพงเสียง: แทนที่ท่าหลักทั้งหมดด้วยเส้นทางพิเศษ แล้วค่อย ๆ กลืนกลับตอนต้น/ท้าย
+  _sonic(base, tr) {
+    const L = this.lift, b = base.pos;
+    const V = (x, y, z) => new THREE.Vector3(x, y, L + z);
+    const pts = [b, V(-0.45, -0.35, 0.1), V(-0.55, -0.85, 0.16), V(-0.2, -1.05, 0.1), V(0, -0.7, 0.04),
+      V(0, 0, 0), V(0, 0.95, 0.04), V(0.5, 0.85, 0.15), V(0.65, 0.3, 0.2), V(0.4, -0.15, 0.1), b];
+    const at = (tau) => {
+      tau = Math.min(SONIC_T - 1e-6, Math.max(0, tau));
+      let i = 0, acc = 0;
+      while (tau > acc + SONIC_SEG[i]) { acc += SONIC_SEG[i]; i++; }
+      const P = (k) => pts[Math.min(pts.length - 1, Math.max(0, k))];
+      return catmull(P(i - 1), P(i), P(i + 1), P(i + 2), (tau - acc) / SONIC_SEG[i]);
+    };
+    const tau = tr.t;
+    const p = this._fromPath(at, tau, 0.012, 0.75, false, 0.3);
+    // จังหวะทะลุความเร็วเสียง = เริ่มช่วงพุ่ง (ช่วงที่ 2)
+    const breakAt = SONIC_SEG.slice(0, SONIC_DASH).reduce((a, x) => a + x, 0);
+    if (tau >= breakAt && !tr.fired.sonic) {
+      tr.fired.sonic = true;
+      const dir = at(breakAt + 0.02).sub(at(breakAt)).normalize();
+      this.lastSonic = { pos: at(breakAt), dir };
+      this.events.push('sonic');
+    }
+    const dashEnd = breakAt + SONIC_SEG[SONIC_DASH] + SONIC_SEG[SONIC_DASH + 1];
+    this.sonicCone = tau < breakAt - 0.05 ? 0 : tau < breakAt ? (tau - breakAt + 0.05) / 0.05 :
+      tau < dashEnd ? 1 : Math.max(0, 1 - (tau - dashEnd) / 0.25);
+    // กลืนเข้า/ออกจากท่าหลัก 0.35 วินาที
+    const w = smoother(tau / 0.35) * smoother((SONIC_T - tau) / 0.35);
+    // ส่วนต่างทิศหัวเครื่องต้องต่อเนื่อง (ห้ามกระโดดข้าม ±180° ระหว่างกลืนท่า)
+    let d = wrapPI(p.yaw - base.yaw);
+    if (tr.lastD !== undefined) { while (d - tr.lastD > Math.PI) d -= Math.PI * 2; while (d - tr.lastD < -Math.PI) d += Math.PI * 2; }
+    tr.lastD = d;
+    return {
+      pos: b.clone().lerp(p.pos, w), yaw: base.yaw + d * w,
+      pitch: THREE.MathUtils.lerp(base.pitch, p.pitch, w), bank: THREE.MathUtils.lerp(base.bank, p.bank, w),
+      size: THREE.MathUtils.lerp(base.size, p.size, w),
+    };
+  }
 
   // คืนค่าที่ต้องบวกเพิ่มจากท่าหลัก ตามท่าพิเศษที่กำลังเล่น
   _trickOffset(base) {
@@ -392,6 +448,7 @@ export class FlightController {
   }
   _mode(t) {
     const L = this.lift;
+    if (this.mode === 'dogfight' && this.pathFn) return this._fromPath(this.pathFn, t, 0.02, 0.55);
     if (this.mode === 'orbit') {
       const w = 0.9;
       return this._fromPath((tt) => new THREE.Vector3(Math.cos(tt * w) * 0.42, Math.sin(tt * w) * 0.3, L + 0.04 * Math.sin(tt * w * 2)), t, 0.02, 0.6);
@@ -430,7 +487,12 @@ export class FlightController {
     this.state = s;
     // ท่าพิเศษซ้อนบนท่าหลัก (ไม่เปลี่ยน this.state เพื่อให้การเปลี่ยนท่ายังนุ่มเหมือนเดิม)
     let v = s;
-    if (this.trick) {
+    this.sonicCone = 0;
+    if (this.trick && this.trick.type === 'sonic') {
+      this.trick.t += dt;
+      v = this._sonic(s, this.trick);
+      if (this.trick.t >= this.trick.dur) { this.trick = null; this.events.push('trickEnd'); }
+    } else if (this.trick) {
       this.trick.t += dt;
       const o = this._trickOffset(s);
       v = { ...s, pos: s.pos.clone().add(o.pos), pitch: s.pitch + o.pitch, bank: s.bank + o.bank };
@@ -448,5 +510,55 @@ export class FlightController {
     // แรงไอพ่น: แรงสุดตอนบินเข้า/ท่าพิเศษ, กลาง ๆ ตอนบิน, เบาตอนโชว์
     const target = (this.inIntro || this.trick) ? 1.0 : this.mode === 'show' ? 0.5 : 0.85;
     this.power += (target - this.power) * Math.min(1, dt * 3);
+  }
+}
+
+// ---------- ดวลสองการ์ด ----------
+/**
+ * เครื่องบินสองลำบินเลขแปดอ้อมการ์ดสองใบ ลำหลังไล่ลำหน้า
+ * ทุกตำแหน่งอยู่ใน "กรอบร่วม" = พิกัดของการ์ดใบแรก; c1 = ตำแหน่งการ์ดใบที่สองในกรอบนั้น (อัปเดตทุกเฟรม)
+ * events: 'lock' (ลำหลังล็อกเป้า), 'evade' (ลำหน้าหลบ), 'flyby' (ตัดผ่านกลาง)
+ */
+export class Dogfight {
+  constructor() {
+    this.active = false; this.c1 = new THREE.Vector3(1.3, 0, 0); this.events = [];
+  }
+  _path(lag, dz) {
+    return (t) => {
+      const tt = t - lag, w = 0.55;
+      const c1 = this.c1, M = new THREE.Vector3(c1.x / 2, c1.y / 2, 0);
+      const D = Math.max(0.6, Math.hypot(c1.x, c1.y));
+      const ux = c1.x / D, uy = c1.y / D, nx = -uy, ny = ux;
+      const a = D / 2 + 0.35, b = 0.38;
+      const sx = Math.sin(tt * w) * a, sy = Math.sin(tt * w * 2) * b;
+      return new THREE.Vector3(M.x + ux * sx + nx * sy, M.y + uy * sx + ny * sy,
+        this.lift + dz + 0.07 * Math.sin(tt * w + 1));
+    };
+  }
+  /** leader, chaser = FlightController (อยู่ในกรอบร่วมแล้ว) */
+  start(leader, chaser, lift = 0.25) {
+    this.leader = leader; this.chaser = chaser; this.lift = lift;
+    leader.pathFn = this._path(0, 0); chaser.pathFn = this._path(0.75, 0.035);
+    leader.setMode('dogfight'); chaser.setMode('dogfight');
+    this.active = true; this.t = 0; this.nextLock = 3.5; this.lockAt = -1; this.prevSide = 0;
+  }
+  stop() {
+    if (!this.active) return;
+    this.leader.pathFn = this.chaser.pathFn = null;
+    this.active = false;
+  }
+  update(dt) {
+    if (!this.active) return;
+    this.t += dt;
+    // ล็อกเป้า -> 1 วินาทีต่อมาลำหน้าหลบ (ควงสว่าน + พลุ)
+    if (this.t >= this.nextLock && this.lockAt < 0) { this.lockAt = this.t; this.events.push('lock'); }
+    if (this.lockAt >= 0 && this.t - this.lockAt > 1.0) {
+      if (this.leader.playTrick('roll')) this.events.push('evade');
+      this.lockAt = -1; this.nextLock = this.t + 5 + Math.random() * 3;
+    }
+    // เสียงเฉียดผ่านเมื่อลำหน้าตัดผ่านจุดกึ่งกลาง
+    const side = Math.sign(Math.sin(this.leader.modeT * 0.55));
+    if (this.prevSide && side !== this.prevSide) this.events.push('flyby');
+    this.prevSide = side;
   }
 }

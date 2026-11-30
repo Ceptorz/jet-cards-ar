@@ -31,6 +31,8 @@
     <button data-mode="orbit">🔄 บินวน</button>
     <button data-mode="figure8">〰️ บินไปมา</button>
     <button data-trick>⭐ ท่าพิเศษ</button>
+    <button data-sonic>💥 เหนือเสียง</button>
+    <button data-duel>⚔️ ดวล (จำลองการ์ดใบที่ 2)</button>
     <button data-replay>🛬 บินเข้าใหม่</button>
     <button data-fx="burner" class="on">🔥 ไอพ่น</button>
     <button data-fx="clouds" class="on">☁️ เมฆ</button>
@@ -43,7 +45,7 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { JETS, CARD_ASPECT } from './jets.js';
     import { makePlaceholderJet, fitToCard } from './jet-models.js';
-    import { makeAfterburner, makeClouds, addLightning, FlightController } from './effects.js';
+    import { makeAfterburner, makeClouds, addLightning, FlightController, Dogfight } from './effects.js';
     import { createJetFx } from './fx-runtime.js';
     import { SoundFX } from './audio.js';
     const sound = new SoundFX();
@@ -68,10 +70,42 @@
     const clouds = addLightning(makeClouds(12, CARD_ASPECT)); scene.add(clouds);
     let flight = null, burner = null, fx = null, model = null;
     const settings = { mode: 'show', burner: true, clouds: true, sound: true };
+    // ---- ดวลจำลอง: การ์ดใบที่สองวางข้าง ๆ ในฉากเดียวกัน (พิกัดเดียวกับ AR ที่ใช้กรอบของการ์ดใบแรก) ----
+    const df = new Dogfight();
+    let duel = null;   // { card, flight, fx, burner, jet }
+    function startDuel(curIndex) {
+      const jet2 = JETS[(curIndex + 4) % JETS.length];
+      const card2 = new THREE.Mesh(new THREE.PlaneGeometry(1, CARD_ASPECT), new THREE.MeshBasicMaterial());
+      card2.material.map = tex.load(`./targets/${jet2.id}.jpg`, (t) => (t.colorSpace = THREE.SRGBColorSpace));
+      card2.position.set(1.3, 0.2, 0); card2.rotation.z = 0.25; scene.add(card2);
+      const f2 = new FlightController(jet2.lift ?? 0.25); f2.setMode('orbit');
+      f2.state = { ...f2.state, pos: f2.state.pos.clone().add(new THREE.Vector3(1.3, 0.2, 0)) }; f2.view = f2.state;
+      scene.add(f2.pivot);
+      const fx2 = createJetFx(scene, f2, jet2, sound);
+      duel = { card: card2, flight: f2, fx: fx2, burner: null, jet: jet2 };
+      f2.root.add(fitToCard(makePlaceholderJet(jet2), jet2));
+      loader.load(`./models/${jet2.id}.glb`, (g) => {
+        if (!duel || duel.flight !== f2) return;
+        f2.root.clear(); f2.root.add(fitToCard(g.scene, jet2));
+        duel.burner = makeAfterburner(jet2.nozzles, (jet2.scale ?? 0.85) / 0.85); f2.root.add(duel.burner);
+      });
+      df.c1.copy(card2.position); df.c1.z = 0;
+      df.start(flight, f2, 0.25);
+      controls.target.set(0.65, 0.1, 0.15); camera.position.set(0.65, -1.9, 1.6);
+      msg.textContent = `⚔️ ดวล! ${currentJet.name} vs ${jet2.name}`;
+    }
+    function stopDuel() {
+      if (!duel) return;
+      df.stop(); scene.remove(duel.card, duel.flight.pivot, duel.fx.puffs, duel.fx.flares, ...duel.fx.rings, duel.fx.flashS);
+      duel = null; flight?.setMode(settings.mode);
+      controls.target.set(0, 0, 0.15); camera.position.set(0, -1.3, 1.2);
+    }
+    let currentJet = null, currentIndex = 0;
     const loader = new GLTFLoader();
     const msg = document.getElementById('msg');
 
     function show(jet, btn) {
+      stopDuel(); currentJet = jet; currentIndex = JETS.indexOf(jet);
       document.querySelectorAll('#jets button').forEach((b) => b.classList.toggle('on', b === btn));
       card.material.map = tex.load(`./targets/${jet.id}.jpg`, (t) => (t.colorSpace = THREE.SRGBColorSpace));
       card.material.needsUpdate = true;
@@ -112,6 +146,8 @@
         settings[b.dataset.fx] = !settings[b.dataset.fx]; b.classList.toggle('on', settings[b.dataset.fx]);
       } else if ('replay' in b.dataset) { fx?.reset(); flight?.playIntro(); }
       else if ('trick' in b.dataset) { const n = fx?.trick(); if (n) msg.textContent = '⭐ ' + n + '!'; }
+      else if ('sonic' in b.dataset) { if (duel) msg.textContent = 'กำลังดวลอยู่'; else { const n = fx?.sonic(); if (n) msg.textContent = '💥 ' + n + '!'; } }
+      else if ('duel' in b.dataset) { if (duel) stopDuel(); else if (flight) startDuel(currentIndex); }
       sound.unlock();
       if (b.dataset.fx === 'sound') sound.setMuted(!settings.sound);
     });
@@ -139,6 +175,18 @@
         fx.update(dt, settings);
         sound.setEngine(settings.burner ? flight.power : flight.power * 0.4, settings.sound);
       }
+      if (duel) {
+        duel.flight.update(dt);
+        if (duel.burner) { duel.burner.visible = settings.burner; if (settings.burner) duel.burner.userData.update(t, duel.flight.power); }
+        duel.fx.update(dt, settings);
+        df.update(dt);
+        for (const e of df.events) {
+          if (e === 'lock') { if (settings.sound) sound.lockTone(); msg.textContent = `🎯 ${duel.jet.name} ล็อกเป้า!`; }
+          else if (e === 'evade') msg.textContent = `⚠️ ${currentJet.name} หลบ + ปล่อยพลุลวง!`;
+          else if (e === 'flyby') { if (settings.sound) sound.flyby(); }
+        }
+        df.events.length = 0;
+      }
       hemi.intensity = 1.6 + 2.2 * clouds.userData.updateLightning(dt, settings.clouds,
         () => { if (settings.sound) sound.thunder(0.4 + Math.random() * 0.9); });
       clouds.visible = settings.clouds;
@@ -151,6 +199,9 @@
       get flight() { return flight; }, get fx() { return fx; }, settings, camera,
       advance(sec, step = 1 / 60) { for (let i = 0; i < Math.round(sec / step); i++) frame(step); },
       trick() { return fx?.trick(); },
+      sonic() { return fx?.sonic(); },
+      duel() { if (!duel) startDuel(currentIndex); return { leader: currentJet?.name, chaser: duel?.jet.name }; },
+      get df() { return df; }, get duel() { return duel; },
       select(i) { document.querySelectorAll('#jets button')[i]?.click(); },
     };
   </script>
