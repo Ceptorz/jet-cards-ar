@@ -9,11 +9,11 @@
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-      "./jets.js": "./jets.js?v=20261130224829",
-      "./jet-models.js": "./jet-models.js?v=20261130224829",
-      "./effects.js": "./effects.js?v=20261130224829",
-      "./fx-runtime.js": "./fx-runtime.js?v=20261130224829",
-      "./audio.js": "./audio.js?v=20261130224829"
+      "./jets.js": "./jets.js?v=20261130225046",
+      "./jet-models.js": "./jet-models.js?v=20261130225046",
+      "./effects.js": "./effects.js?v=20261130225046",
+      "./fx-runtime.js": "./fx-runtime.js?v=20261130225046",
+      "./audio.js": "./audio.js?v=20261130225046"
     }
   }
   </script>
@@ -195,7 +195,7 @@
       hemi.intensity = 1.6 + 2.2 * clouds.userData.updateLightning(dt, settings.clouds,
         () => { if (settings.sound) sound.thunder(0.4 + Math.random() * 0.9); });
       clouds.visible = settings.clouds;
-      if (settings.clouds) clouds.userData.update(dt, 0.6 + (flight?.power ?? 0.5) * 1.6, 1);
+      if (settings.clouds) clouds.userData.update(dt, 0.6 + (flight?.power ?? 0.5) * 1.6, 1, innerHeight > innerWidth ? Math.PI / 2 : 0);
       controls.update(); renderer.render(scene, camera);
     }
     renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 0.05)));

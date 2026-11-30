@@ -131,7 +131,10 @@ export function makeClouds(count = 12, aspect = 0.5628) {
     s.userData = { speed: 0.05 + Math.random() * 0.05, maxOp: 0.35 + Math.random() * 0.3 };
     group.add(s); items.push(s);
   }
-  group.userData.update = (dt, speedMul, fade) => {
+  // rot = หมุนรูปเมฆบนจอ (เรเดียน): ถือมือถือตะแคงโดยจอยังเป็นแนวตั้ง ต้องหมุน 90° ไม่งั้นเมฆจะดูเป็นแท่งตั้ง
+  group.userData.rot = 0;
+  group.userData.update = (dt, speedMul, fade, rot = 0) => {
+    group.userData.rot = rot;
     for (const s of items) {
       s.position.y -= s.userData.speed * speedMul * dt;
       if (s.position.y < -halfH) {                       // วนกลับไปขอบบน
@@ -140,6 +143,7 @@ export function makeClouds(count = 12, aspect = 0.5628) {
       // จาง ๆ ตอนเข้า/ออกขอบ
       const edge = Math.min(1, (halfH - Math.abs(s.position.y)) / 0.15, (0.75 - Math.abs(s.position.x)) / 0.15);
       s.material.opacity = Math.max(0, edge) * s.userData.maxOp * fade;
+      s.material.rotation = rot;
     }
   };
   return group;
@@ -267,6 +271,7 @@ export function addLightning(clouds) {
     t += dt;
     const v = level(t);
     flash.material.opacity = v;
+    flash.material.rotation = clouds.userData.rot ?? 0;
     if (t > 0.45) { t = -1; wait = 4 + Math.random() * 6; flash.material.opacity = 0; }
     return v;
   };
