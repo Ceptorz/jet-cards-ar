@@ -61,20 +61,17 @@
     #info .stat span { font-size: 10px; opacity: .7; }
     #info .credit { margin-top: 5px; font-size: 9.5px; opacity: .55; line-height: 1.3; }
 
-    /* ปุ่ม: แถบแนวตั้งชิดขอบขวา */
-    #controls { position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-      display: none; flex-direction: column; gap: 6px; }
-    #controls button { display: flex; align-items: center; gap: 6px; min-width: 108px; min-height: 40px;
-      padding: 6px 10px; border-radius: 12px; border: 1px solid #ffffff33; color: #fff;
-      background: #0b1220b3; backdrop-filter: blur(6px); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-    #controls button.on { background: linear-gradient(90deg, #ff6a00cc, #ee0979cc); border-color: transparent; }
-    #controls hr { width: 100%; border: 0; border-top: 1px solid #ffffff22; margin: 1px 0; }
-    #controls .ico { width: 20px; text-align: center; }
-    /* จอเตี้ยมาก (มือถือเล็ก) -> ปุ่มเหลือแค่ไอคอน */
-    @media (max-height: 380px), (max-width: 380px) {
-      #controls button { min-width: 0; }
-      #hud.short #controls .lbl { display: none; }
-    }
+    /* ปุ่ม: แถบแนวตั้งชิดขอบขวา — ปุ่มสี่เหลี่ยมเล็ก ไอคอนบน ชื่อล่าง (ใส่ได้ 7 ปุ่มบนจอเตี้ย 375px) */
+    #controls { position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      display: none; flex-direction: column; gap: 4px; }
+    #controls button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+      width: 58px; height: 44px; padding: 0; border-radius: 11px; border: 1px solid #ffffff33; color: #fff;
+      background: #0b1220b3; backdrop-filter: blur(6px); font: inherit; cursor: pointer; }
+    #controls button.on { background: linear-gradient(135deg, #ff6a00dd, #ee0979dd); border-color: transparent; }
+    #controls .ico { font-size: 16px; line-height: 1; }
+    #controls .lbl { font-size: 10px; line-height: 1.1; white-space: nowrap; }
+    #controls .gap { height: 4px; }
+    @media (min-height: 520px) { #controls button { width: 66px; height: 52px; } #controls .ico { font-size: 19px; } #controls .lbl { font-size: 11px; } }
   </style>
 </head>
 <body>
@@ -107,12 +104,11 @@
       <button data-mode="show" class="on"><span class="ico">✈️</span><span class="lbl">โชว์</span></button>
       <button data-mode="orbit"><span class="ico">🔄</span><span class="lbl">บินวน</span></button>
       <button data-mode="figure8"><span class="ico">〰️</span><span class="lbl">บินไปมา</span></button>
-      <button data-replay><span class="ico">🛬</span><span class="lbl">บินเข้าใหม่</span></button>
-      <hr>
+      <button data-replay><span class="ico">🛬</span><span class="lbl">บินเข้า</span></button>
+      <div class="gap"></div>
       <button data-fx="burner" class="on"><span class="ico">🔥</span><span class="lbl">ไอพ่น</span></button>
       <button data-fx="clouds" class="on"><span class="ico">☁️</span><span class="lbl">เมฆ</span></button>
-      <hr>
-      <button id="flip" title="กลับด้านปุ่ม/ข้อความ"><span class="ico">↻</span><span class="lbl">กลับด้าน</span></button>
+      <button id="flip" title="กลับด้านปุ่ม/ข้อความ"><span class="ico">↻</span><span class="lbl">กลับจอ</span></button>
     </div>
 
     <div id="info">
@@ -145,7 +141,6 @@
         hud.style.width = vh + 'px'; hud.style.height = vw + 'px';
         hud.style.transform = turn > 0 ? `translate(${vw}px, 0) rotate(90deg)` : `translate(0, ${vh}px) rotate(-90deg)`;
       }
-      hud.classList.toggle('short', Math.min(vw, vh) < 380);
     }
     function onMotion(e) {
       if (manual) return;
