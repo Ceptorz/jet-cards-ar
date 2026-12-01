@@ -1,7 +1,7 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>Artivive GLB check</title>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <style>body{margin:0;background:#222;color:#ccc;font:12px sans-serif}#s{position:fixed;top:4px;left:6px}</style></head>
-<body><div id="s">loading…</div><script type="module">
+<body><div id="s">loading…</div><script>addEventListener("error",e=>document.getElementById("s").textContent="ERR "+e.message);addEventListener("unhandledrejection",e=>document.getElementById("s").textContent="REJ "+e.reason)</script><script type="module">
 import * as THREE from 'three'; import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 const IDS=['f14','f15e','f16','f22','f35','gripen','su35','su57','su75','typhoon'];
 const qs=new URLSearchParams(location.search), T=qs.has('t')?+qs.get('t'):null, ids=qs.get('id')?[qs.get('id')]:IDS;
